@@ -1,0 +1,324 @@
+package com.jugger.app.pdf
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.os.Environment
+import com.jugger.app.data.model.MatchEntity
+import com.jugger.app.data.model.MatchPlayerEntity
+import com.jugger.app.data.model.PointEventEntity
+import com.jugger.app.data.model.TeamSide
+import com.jugger.app.domain.MatchStatsCalculator
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class MatchPdfGenerator(private val context: Context) {
+
+    fun generate(
+        match: MatchEntity,
+        players: List<MatchPlayerEntity>,
+        events: List<PointEventEntity>
+    ): File {
+        val stats = MatchStatsCalculator.calculate(events)
+        val document = PdfDocument()
+
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 36f
+        val contentWidth = pageWidth - margin * 2
+
+        var pageNumber = 1
+        var page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+        var canvas = page.canvas
+        var y = margin
+
+        fun newPageIfNeeded(requiredHeight: Float) {
+            if (y + requiredHeight > pageHeight - margin) {
+                document.finishPage(page)
+                pageNumber++
+                page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+                canvas = page.canvas
+                y = margin
+            }
+        }
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 20f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(226, 232, 240)
+            textSize = 11f
+        }
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42)
+            textSize = 14f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(30, 41, 59)
+            textSize = 10.5f
+        }
+        val boldBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42)
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(100, 116, 139)
+            textSize = 9.5f
+        }
+        val headerBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42)
+        }
+        val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(241, 245, 249)
+        }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(203, 213, 225)
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+
+        // 1. Header Banner
+        val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(match.createdAt))
+        canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + 72f), 8f, 8f, headerBgPaint)
+        canvas.drawText("ACTA OFICIAL DE PARTIDO — JUGGER", margin + 16f, y + 28f, titlePaint)
+        canvas.drawText("${match.title}   •   $dateStr", margin + 16f, y + 50f, subtitlePaint)
+        y += 88f
+
+        // 2. Final Scoreboard Box
+        canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + 76f), 8f, 8f, cardBgPaint)
+        canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + 76f), 8f, 8f, borderPaint)
+
+        val scoreBigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42)
+            textSize = 28f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val teamTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42)
+            textSize = 13f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+
+        val leftCenterX = margin + contentWidth * 0.25f
+        val midX = margin + contentWidth * 0.50f
+        val rightCenterX = margin + contentWidth * 0.75f
+
+        canvas.drawText(match.teamAName, leftCenterX, y + 24f, teamTitlePaint)
+        canvas.drawText("${match.teamAScore}", leftCenterX, y + 58f, scoreBigPaint)
+        canvas.drawText("VS", midX, y + 48f, teamTitlePaint)
+        canvas.drawText(match.teamBName, rightCenterX, y + 24f, teamTitlePaint)
+        canvas.drawText("${match.teamBScore}", rightCenterX, y + 58f, scoreBigPaint)
+        y += 94f
+
+        // 3. Summary Statistics
+        canvas.drawText("Resumen Estadístico", margin, y, sectionPaint)
+        y += 10f
+
+        val avgAStr = stats.teamAAvgStonesPerPoint?.let { String.format(Locale.US, "%.2f piedras/pto", it) } ?: "N/A"
+        val avgBStr = stats.teamBAvgStonesPerPoint?.let { String.format(Locale.US, "%.2f piedras/pto", it) } ?: "N/A"
+        val overallAvgStr = stats.overallAvgStonesPerPoint?.let { String.format(Locale.US, "%.2f piedras/pto", it) } ?: "N/A"
+        val fastestStr = stats.fastestPointStones?.let { "$it piedras" } ?: "N/A"
+        val longestStr = stats.longestPointStones?.let { "$it piedras" } ?: "N/A"
+
+        canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + 86f), 6f, 6f, cardBgPaint)
+        canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + 86f), 6f, 6f, borderPaint)
+
+        val col1X = margin + 12f
+        val col2X = margin + contentWidth * 0.52f
+        canvas.drawText("Total piedras jugadas: ${match.totalStonesPlayed}", col1X, y + 22f, boldBodyPaint)
+        canvas.drawText("Total puntos: ${stats.totalPoints}", col2X, y + 22f, boldBodyPaint)
+
+        canvas.drawText("Promedio ${match.teamAName}: $avgAStr", col1X, y + 42f, bodyPaint)
+        canvas.drawText("Promedio ${match.teamBName}: $avgBStr", col2X, y + 42f, bodyPaint)
+
+        canvas.drawText("Promedio global: $overallAvgStr", col1X, y + 62f, bodyPaint)
+        canvas.drawText("Punto más rápido / largo: $fastestStr / $longestStr", col2X, y + 62f, bodyPaint)
+        y += 106f
+
+        // 4. Rosters & Captain Signatures
+        val teamAPlayers = players.filter { it.teamSide == TeamSide.A }
+        val teamBPlayers = players.filter { it.teamSide == TeamSide.B }
+        val maxPlayers = maxOf(teamAPlayers.size, teamBPlayers.size, 1)
+        val rosterSectionHeight = 32f + maxPlayers * 15f + 95f
+        newPageIfNeeded(rosterSectionHeight)
+
+        canvas.drawText("Alineaciones y Validación de Capitanes", margin, y, sectionPaint)
+        y += 16f
+
+        val halfColWidth = (contentWidth - 16f) / 2f
+        val teamBStartX = margin + halfColWidth + 16f
+
+        canvas.drawText(match.teamAName, margin, y, boldBodyPaint)
+        canvas.drawText(match.teamBName, teamBStartX, y, boldBodyPaint)
+        y += 14f
+
+        val listStartY = y
+        teamAPlayers.forEachIndexed { idx, p ->
+            val num = if (p.playerNumber.isNotBlank()) "#${p.playerNumber} " else ""
+            canvas.drawText("• $num${p.playerName} (${p.playerRole})", margin + 4f, listStartY + idx * 14f, bodyPaint)
+        }
+        teamBPlayers.forEachIndexed { idx, p ->
+            val num = if (p.playerNumber.isNotBlank()) "#${p.playerNumber} " else ""
+            canvas.drawText("• $num${p.playerName} (${p.playerRole})", teamBStartX + 4f, listStartY + idx * 14f, bodyPaint)
+        }
+
+        y = listStartY + maxPlayers * 14f + 10f
+
+        // Draw Captain Signatures
+        drawSignatureBox(
+            canvas = canvas,
+            signaturePath = match.teamACaptainSignaturePath,
+            validated = match.teamAValidated,
+            label = "Firma Capitán — ${match.teamAName}",
+            left = margin,
+            top = y,
+            width = halfColWidth,
+            height = 68f,
+            borderPaint = borderPaint,
+            mutedPaint = mutedPaint
+        )
+        drawSignatureBox(
+            canvas = canvas,
+            signaturePath = match.teamBCaptainSignaturePath,
+            validated = match.teamBValidated,
+            label = "Firma Capitán — ${match.teamBName}",
+            left = teamBStartX,
+            top = y,
+            width = halfColWidth,
+            height = 68f,
+            borderPaint = borderPaint,
+            mutedPaint = mutedPaint
+        )
+        y += 90f
+
+        // 5. Point-by-point Table
+        newPageIfNeeded(60f)
+        canvas.drawText("Detalle Cronológico de Puntos y Piedras", margin, y, sectionPaint)
+        y += 14f
+
+        val colX = floatArrayOf(
+            margin,           // #
+            margin + 32f,     // Mitad
+            margin + 96f,     // Equipo
+            margin + 266f,    // Marcador
+            margin + 340f,    // Piedra #
+            margin + 412f     // Piedras entre puntos
+        )
+
+        fun drawTableHeader() {
+            canvas.drawRect(margin, y, pageWidth - margin, y + 22f, headerBgPaint)
+            val thPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 9.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            canvas.drawText("#", colX[0] + 6f, y + 15f, thPaint)
+            canvas.drawText("Mitad", colX[1] + 4f, y + 15f, thPaint)
+            canvas.drawText("Equipo", colX[2] + 4f, y + 15f, thPaint)
+            canvas.drawText("Marcador", colX[3] + 4f, y + 15f, thPaint)
+            canvas.drawText("Piedra", colX[4] + 4f, y + 15f, thPaint)
+            canvas.drawText("Piedras jugadas", colX[5] + 4f, y + 15f, thPaint)
+            y += 22f
+        }
+
+        drawTableHeader()
+
+        if (events.isEmpty()) {
+            canvas.drawText("No se registraron puntos en este partido.", margin + 8f, y + 18f, mutedPaint)
+            y += 24f
+        } else {
+            events.forEachIndexed { index, ev ->
+                if (y + 20f > pageHeight - margin) {
+                    document.finishPage(page)
+                    pageNumber++
+                    page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+                    canvas = page.canvas
+                    y = margin
+                    drawTableHeader()
+                }
+                if (index % 2 == 1) {
+                    canvas.drawRect(margin, y, pageWidth - margin, y + 20f, cardBgPaint)
+                }
+                val halfStr = when (ev.half) {
+                    1 -> "1.ª Mitad"
+                    2 -> "2.ª Mitad"
+                    else -> "Prórroga"
+                }
+                val teamName = if (ev.teamSide == TeamSide.A) match.teamAName else match.teamBName
+                canvas.drawText("${index + 1}", colX[0] + 6f, y + 14f, bodyPaint)
+                canvas.drawText(halfStr, colX[1] + 4f, y + 14f, bodyPaint)
+                canvas.drawText(teamName.take(24), colX[2] + 4f, y + 14f, bodyPaint)
+                canvas.drawText("${ev.teamAScoreAfter} - ${ev.teamBScoreAfter}", colX[3] + 4f, y + 14f, boldBodyPaint)
+                canvas.drawText("${ev.stoneNumber}", colX[4] + 4f, y + 14f, bodyPaint)
+                canvas.drawText("${ev.stonesSinceLastPoint} piedras", colX[5] + 4f, y + 14f, boldBodyPaint)
+                y += 20f
+            }
+        }
+
+        document.finishPage(page)
+
+        val reportsDir = File(
+            context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS),
+            "JuggerReports"
+        ).apply { mkdirs() }
+
+        val safeTitle = match.title.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24)
+        val fileName = "Jugger_${safeTitle}_${match.id}.pdf"
+        val outFile = File(reportsDir, fileName)
+        FileOutputStream(outFile).use { outputStream ->
+            document.writeTo(outputStream)
+        }
+        document.close()
+        return outFile
+    }
+
+    private fun drawSignatureBox(
+        canvas: Canvas,
+        signaturePath: String,
+        validated: Boolean,
+        label: String,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        borderPaint: Paint,
+        mutedPaint: Paint
+    ) {
+        val boxRect = RectF(left, top, left + width, top + height)
+        canvas.drawRoundRect(boxRect, 4f, 4f, borderPaint)
+
+        val sigFile = if (signaturePath.isNotBlank()) File(signaturePath) else null
+        if (sigFile != null && sigFile.exists()) {
+            val bmp = BitmapFactory.decodeFile(sigFile.absolutePath)
+            if (bmp != null) {
+                val destRect = Rect(
+                    (left + 8f).toInt(),
+                    (top + 4f).toInt(),
+                    (left + width - 8f).toInt(),
+                    (top + height - 18f).toInt()
+                )
+                canvas.drawBitmap(bmp, null, destRect, null)
+                bmp.recycle()
+            }
+        } else {
+            val statusText = if (validated) "Validado" else "Sin firma"
+            canvas.drawText(statusText, left + 12f, top + 30f, mutedPaint)
+        }
+        canvas.drawText(label, left + 8f, top + height - 5f, mutedPaint)
+    }
+}
