@@ -90,6 +90,7 @@ fun FoulDialog(
     var observations by remember { mutableStateOf(editingFoul?.observations ?: "") }
     var sentToCommittee by remember { mutableStateOf(editingFoul?.sentToCommittee ?: false) }
     var pauseMatch by remember { mutableStateOf(severity == FoulSeverity.SEVERE) }
+    var applyAutoEscalation by remember { mutableStateOf(true) }
     var showEvidenceSection by remember {
         mutableStateOf(
             isEditing ||
@@ -105,8 +106,22 @@ fun FoulDialog(
     }
 
     val recidivism = remember(teamSide, playerName, existingFouls) {
-        val history = if (isEditing) existingFouls.filter { it.id != editingFoul?.id } else existingFouls
+        val history = if (editingFoul != null) existingFouls.filter { it.id != editingFoul.id } else existingFouls
         FoulRulesHelper.evaluateRecidivism(teamSide, playerName, history)
+    }
+
+    val escalation = remember(severity, recidivism, isEditing) {
+        if (isEditing) {
+            com.jugger.app.domain.EscalatedFoulResult(severity, false, null)
+        } else {
+            FoulRulesHelper.resolveEscalatedSeverity(severity, recidivism)
+        }
+    }
+
+    val effectiveSeverity = if (!isEditing && escalation.wasEscalated && applyAutoEscalation) {
+        escalation.effectiveSeverity
+    } else {
+        severity
     }
 
     val severities = listOf(
@@ -222,14 +237,18 @@ fun FoulDialog(
                     ) {
                         teamPlayers.forEach { p ->
                             val numPrefix = if (p.playerNumber.isNotBlank()) "#${p.playerNumber} " else ""
+                            val pRecidivism = FoulRulesHelper.evaluateRecidivism(teamSide, p.playerName, existingFouls)
+                            val badge = FoulRulesHelper.compactBadgeFor(pRecidivism)
+                            val badgeSuffix = if (badge.isNotBlank()) " ($badge)" else ""
                             FilterChip(
                                 selected = playerName.equals(p.playerName, ignoreCase = true),
                                 onClick = {
                                     playerName = p.playerName
                                     playerNumber = p.playerNumber
                                     playerRole = p.playerRole
+                                    applyAutoEscalation = true
                                 },
-                                label = { Text("$numPrefix${p.playerName}") }
+                                label = { Text("$numPrefix${p.playerName}$badgeSuffix") }
                             )
                         }
                     }
@@ -263,21 +282,71 @@ fun FoulDialog(
                     )
                 }
 
-                // Recidivism warning banner
-                recidivism.suggestedEscalation?.let { warningText ->
+                // Recidivism & Automatic Escalation Banner
+                if (!isEditing && escalation.wasEscalated) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer
                         )
                     ) {
-                        Text(
-                            text = "Reincidencia: $warningText",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(10.dp)
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "ESCALAMIENTO AUTOMÁTICO: ${FoulRulesHelper.severityShortLabel(severity).uppercase()} → ${FoulRulesHelper.severityShortLabel(escalation.effectiveSeverity).uppercase()}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            escalation.escalationReason?.let { reasonText ->
+                                Text(
+                                    text = reasonText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                            Text(
+                                text = "Sanción aplicada: ${FoulRulesHelper.defaultActionFor(escalation.effectiveSeverity)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Checkbox(
+                                    checked = applyAutoEscalation,
+                                    onCheckedChange = { applyAutoEscalation = it }
+                                )
+                                Text(
+                                    text = "Aplicar escalamiento automático (recomendado)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    recidivism.suggestedEscalation?.let { warningText ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer
+                            )
+                        ) {
+                            Text(
+                                text = "Reincidencia: $warningText",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
                     }
                 }
 
@@ -350,18 +419,18 @@ fun FoulDialog(
                     }
                 }
 
-                if (!isEditing && (severity == FoulSeverity.MEDIUM || severity == FoulSeverity.SEVERE)) {
+                if (!isEditing && (effectiveSeverity == FoulSeverity.MEDIUM || effectiveSeverity == FoulSeverity.SEVERE)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Checkbox(
-                            checked = pauseMatch || severity == FoulSeverity.SEVERE,
-                            enabled = severity != FoulSeverity.SEVERE,
+                            checked = pauseMatch || effectiveSeverity == FoulSeverity.SEVERE,
+                            enabled = effectiveSeverity != FoulSeverity.SEVERE,
                             onCheckedChange = { pauseMatch = it }
                         )
                         Text(
-                            text = if (severity == FoulSeverity.SEVERE) {
+                            text = if (effectiveSeverity == FoulSeverity.SEVERE) {
                                 "Detener partido automáticamente (Falta grave)"
                             } else {
                                 "Pausar contador de piedras al registrar"
@@ -425,7 +494,7 @@ fun FoulDialog(
                     }
                 }
 
-                if (isEditing && onDeleteFoul != null && editingFoul != null) {
+                if (editingFoul != null && onDeleteFoul != null) {
                     Spacer(modifier = Modifier.height(4.dp))
                     TextButton(
                         onClick = { onDeleteFoul(editingFoul) },
@@ -440,7 +509,7 @@ fun FoulDialog(
             Button(
                 enabled = playerName.isNotBlank() && summary.isNotBlank(),
                 onClick = {
-                    if (isEditing && editingFoul != null) {
+                    if (editingFoul != null) {
                         val newTotal = if (editingFoul.severity == severity) {
                             editingFoul.suspensionRoundsTotal
                         } else {
@@ -474,8 +543,21 @@ fun FoulDialog(
                             )
                         )
                     } else {
+                        val escalatedNow = escalation.wasEscalated && applyAutoEscalation
+                        val finalAction = if (escalatedNow) {
+                            FoulRulesHelper.defaultActionFor(effectiveSeverity)
+                        } else {
+                            actionTaken.ifBlank { FoulRulesHelper.defaultActionFor(effectiveSeverity) }
+                        }
+                        val finalObservations = if (escalatedNow && !escalation.escalationReason.isNullOrBlank()) {
+                            listOf(escalation.escalationReason, observations.trim())
+                                .filter { it.isNotBlank() }
+                                .joinToString(" ")
+                        } else {
+                            observations
+                        }
                         onConfirmNew(
-                            severity,
+                            effectiveSeverity,
                             teamSide,
                             playerName,
                             playerNumber,
@@ -484,18 +566,28 @@ fun FoulDialog(
                             refereeRole,
                             refereeName,
                             summary,
-                            actionTaken,
+                            finalAction,
                             hasVideo,
                             hasPhoto,
                             witnesses,
-                            observations,
-                            sentToCommittee,
-                            pauseMatch
+                            finalObservations,
+                            sentToCommittee || effectiveSeverity == FoulSeverity.SEVERE,
+                            pauseMatch || effectiveSeverity == FoulSeverity.SEVERE
                         )
                     }
                 }
             ) {
-                Text(if (isEditing) "Guardar cambios" else "Registrar")
+                val buttonText = when {
+                    isEditing -> "Guardar cambios"
+                    escalation.wasEscalated && applyAutoEscalation -> when (effectiveSeverity) {
+                        FoulSeverity.MINOR -> "Registrar Falta leve"
+                        FoulSeverity.MEDIUM -> "Registrar Media (3 rondas)"
+                        FoulSeverity.SEVERE -> "Registrar Grave (Expulsión)"
+                        else -> "Registrar"
+                    }
+                    else -> "Registrar"
+                }
+                Text(buttonText)
             }
         },
         dismissButton = {

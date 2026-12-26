@@ -11,6 +11,12 @@ data class PlayerRecidivismInfo(
     val suggestedEscalation: String?
 )
 
+data class EscalatedFoulResult(
+    val effectiveSeverity: String,
+    val wasEscalated: Boolean,
+    val escalationReason: String?
+)
+
 object FoulRulesHelper {
 
     val refereeRoles: List<String> = listOf("AC", "AS", "AM1", "AM2", "APP")
@@ -109,6 +115,64 @@ object FoulRulesHelper {
             severeCount = severes,
             suggestedEscalation = suggestion
         )
+    }
+
+    /**
+     * Resolves automatic escalation according to the Manual Oficial de Arbitraje 2025:
+     * - Repeated WARNING -> escalates to MINOR (8 piedras)
+     * - Repeated MINOR (or escalated MINOR) -> escalates to MEDIUM (3 rondas de suspensión)
+     * - Repeated MEDIUM (or escalated MEDIUM) -> escalates to SEVERE (expulsión inmediata)
+     */
+    fun resolveEscalatedSeverity(
+        requestedSeverity: String,
+        recidivism: PlayerRecidivismInfo
+    ): EscalatedFoulResult {
+        if (recidivism.severeCount > 0) {
+            return EscalatedFoulResult(
+                effectiveSeverity = FoulSeverity.SEVERE,
+                wasEscalated = requestedSeverity != FoulSeverity.SEVERE,
+                escalationReason = if (requestedSeverity != FoulSeverity.SEVERE) {
+                    "Jugador ya expulsado previamente por falta grave."
+                } else null
+            )
+        }
+
+        var current = requestedSeverity
+        var reason: String? = null
+
+        if (current == FoulSeverity.WARNING && recidivism.warningCount >= 1) {
+            current = FoulSeverity.MINOR
+            reason = "Escalado automático a Falta leve por reincidencia (${recidivism.warningCount} llamado(s) previo(s))."
+        }
+
+        if (current == FoulSeverity.MINOR && recidivism.minorCount >= 1) {
+            current = FoulSeverity.MEDIUM
+            reason = "Escalado automático a Falta media (suspensión 3 rondas) por acumulación de faltas leves (${recidivism.minorCount} previa(s))."
+        }
+
+        if (current == FoulSeverity.MEDIUM && recidivism.mediumCount >= 1) {
+            current = FoulSeverity.SEVERE
+            reason = "Escalado automático a Falta grave (expulsión inmediata) por reincidencia en faltas medias (${recidivism.mediumCount} previa(s))."
+        }
+
+        return EscalatedFoulResult(
+            effectiveSeverity = current,
+            wasEscalated = current != requestedSeverity,
+            escalationReason = reason
+        )
+    }
+
+    /**
+     * Compact badge for player chips in FoulDialog (e.g. "1L", "2A", "1M").
+     */
+    fun compactBadgeFor(recidivism: PlayerRecidivismInfo): String {
+        val parts = buildList {
+            if (recidivism.severeCount > 0) add("${recidivism.severeCount}G")
+            if (recidivism.mediumCount > 0) add("${recidivism.mediumCount}M")
+            if (recidivism.minorCount > 0) add("${recidivism.minorCount}L")
+            if (recidivism.warningCount > 0) add("${recidivism.warningCount}A")
+        }
+        return parts.joinToString("/")
     }
 
     /**

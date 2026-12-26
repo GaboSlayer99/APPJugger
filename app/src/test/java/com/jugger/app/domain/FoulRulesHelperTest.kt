@@ -86,4 +86,22 @@ class FoulRulesHelperTest {
         assertTrue(text.contains("procesodisciplinario@juggercolombia.co"))
         assertTrue(text.contains("5 días hábiles"))
     }
+
+    @Test
+    fun escalatesAccumulatedWarningsAndMinorFoulsAutomatically() {
+        val oneWarning = PlayerRecidivismInfo(1, 0, 0, 0, null)
+        val resWarning = FoulRulesHelper.resolveEscalatedSeverity(FoulSeverity.WARNING, oneWarning)
+        assertTrue(resWarning.wasEscalated)
+        assertEquals(FoulSeverity.MINOR, resWarning.effectiveSeverity)
+
+        val oneMinor = PlayerRecidivismInfo(0, 1, 0, 0, null)
+        val resMinor = FoulRulesHelper.resolveEscalatedSeverity(FoulSeverity.MINOR, oneMinor)
+        assertTrue(resMinor.wasEscalated)
+        assertEquals(FoulSeverity.MEDIUM, resMinor.effectiveSeverity)
+
+        val oneMedium = PlayerRecidivismInfo(0, 0, 1, 0, null)
+        val resMedium = FoulRulesHelper.resolveEscalatedSeverity(FoulSeverity.MEDIUM, oneMedium)
+        assertTrue(resMedium.wasEscalated)
+        assertEquals(FoulSeverity.SEVERE, resMedium.effectiveSeverity)
+    }
 }
