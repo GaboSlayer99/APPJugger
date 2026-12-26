@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.os.Environment
+import com.jugger.app.R
 import com.jugger.app.data.model.IncidentType
 import com.jugger.app.data.model.MatchEntity
 import com.jugger.app.data.model.MatchFoulEntity
@@ -67,41 +68,78 @@ class MatchPdfGenerator(private val context: Context) {
             textSize = 11f
         }
         val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(15, 23, 42)
+            color = Color.rgb(5, 50, 135) // Azul Rey Jugger #053287
             textSize = 14f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(30, 41, 59)
+            color = Color.rgb(17, 24, 39) // Negro Texto UI #111827
             textSize = 10.5f
         }
         val boldBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(15, 23, 42)
+            color = Color.rgb(3, 29, 82) // Azul Noche #031D52
             textSize = 10.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(100, 116, 139)
+            color = Color.rgb(90, 100, 117) // Gris Medio UI #5A6475
             textSize = 9.5f
         }
         val headerBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(15, 23, 42)
+            color = Color.rgb(3, 29, 82) // Azul Noche #031D52
+        }
+        val crimsonBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(161, 15, 42) // Rojo Carmesí #A10F2A
+        }
+        val goldBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(236, 200, 30) // Amarillo Oro #ECC81E
+        }
+        val azulReyBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(5, 50, 135) // Azul Rey #053287
         }
         val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(241, 245, 249)
+            color = Color.rgb(238, 243, 250) // Azul Suave Fondo #EEF3FA
         }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(203, 213, 225)
+            color = Color.rgb(220, 226, 236) // Gris Borde UI #DCE2EC
             style = Paint.Style.STROKE
             strokeWidth = 1f
         }
 
-        // 1. Header Banner
+        // 0. Tricolor Signature Top Bar (#ECC81E | #053287 | #A10F2A)
+        val thirdW = contentWidth / 3f
+        canvas.drawRect(margin, y, margin + thirdW, y + 5f, goldBgPaint)
+        canvas.drawRect(margin + thirdW, y, margin + thirdW * 2f, y + 5f, azulReyBgPaint)
+        canvas.drawRect(margin + thirdW * 2f, y, pageWidth - margin, y + 5f, crimsonBgPaint)
+        y += 8f
+
+        // 1. Header Banner (Línea Comité Arbitral / Jugger Colombia 2025)
         val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(match.createdAt))
         canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + 72f), 8f, 8f, headerBgPaint)
-        canvas.drawText("ACTA OFICIAL DE PARTIDO — JUGGER", margin + 16f, y + 28f, titlePaint)
+        canvas.drawRect(margin, y + 66f, pageWidth - margin, y + 72f, crimsonBgPaint)
+        canvas.drawText("ACTA OFICIAL DE PARTIDO — JUGGER COLOMBIA", margin + 16f, y + 28f, titlePaint)
         canvas.drawText("${match.title}   •   $dateStr", margin + 16f, y + 50f, subtitlePaint)
-        y += 88f
+
+        // Official Logo in Header
+        val logoBmp = BitmapFactory.decodeResource(context.resources, R.drawable.logo_jugger_colombia)
+        if (logoBmp != null) {
+            val logoBox = RectF(pageWidth - margin - 62f, y + 8f, pageWidth - margin - 10f, y + 60f)
+            val whiteBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            canvas.drawRoundRect(logoBox, 6f, 6f, whiteBg)
+            canvas.drawBitmap(
+                logoBmp,
+                null,
+                Rect(
+                    (logoBox.left + 4f).toInt(),
+                    (logoBox.top + 4f).toInt(),
+                    (logoBox.right - 4f).toInt(),
+                    (logoBox.bottom - 4f).toInt()
+                ),
+                null
+            )
+            logoBmp.recycle()
+        }
+        y += 86f
 
         // 2. Final Scoreboard Box
         canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + 76f), 8f, 8f, cardBgPaint)
@@ -425,6 +463,34 @@ class MatchPdfGenerator(private val context: Context) {
                 y += blockHeight + 8f
             }
         }
+
+        // Official Footer Pills: LOVE · LIVE · JUGGER
+        newPageIfNeeded(34f)
+        val footerY = maxOf(y + 10f, pageHeight - margin - 24f)
+        val pillGap = 8f
+        val pillW = (contentWidth - pillGap * 2f) / 3f
+        val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 11f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val pillDarkTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(17, 24, 39)
+            textSize = 11f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawRoundRect(RectF(margin, footerY, margin + pillW, footerY + 22f), 6f, 6f, goldBgPaint)
+        canvas.drawText("LOVE", margin + pillW / 2f, footerY + 15f, pillDarkTextPaint)
+
+        val liveLeft = margin + pillW + pillGap
+        canvas.drawRoundRect(RectF(liveLeft, footerY, liveLeft + pillW, footerY + 22f), 6f, 6f, azulReyBgPaint)
+        canvas.drawText("LIVE", liveLeft + pillW / 2f, footerY + 15f, pillTextPaint)
+
+        val juggerLeft = liveLeft + pillW + pillGap
+        canvas.drawRoundRect(RectF(juggerLeft, footerY, juggerLeft + pillW, footerY + 22f), 6f, 6f, crimsonBgPaint)
+        canvas.drawText("JUGGER", juggerLeft + pillW / 2f, footerY + 15f, pillTextPaint)
 
         document.finishPage(page)
 

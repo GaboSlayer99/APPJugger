@@ -10,6 +10,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.jugger.app.ui.JuggerNavGraph
@@ -38,7 +40,10 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            JuggerTheme(darkTheme = true) {
+            val isDarkTheme by viewModel.isDarkTheme.collectAsState()
+            val isArbitralLine by viewModel.isArbitralLine.collectAsState()
+
+            JuggerTheme(darkTheme = isDarkTheme, arbitralLine = isArbitralLine) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     JuggerNavGraph(viewModel = viewModel)
                 }

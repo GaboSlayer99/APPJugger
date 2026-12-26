@@ -1,6 +1,7 @@
 package com.jugger.app.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
@@ -24,8 +25,10 @@ import com.jugger.app.service.StoneTimerService
 import com.jugger.app.service.StoneTimerState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,6 +38,24 @@ class JuggerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val repository = (application as JuggerApplication).repository
     private val pdfGenerator = MatchPdfGenerator(application)
+    private val uiPrefs = application.getSharedPreferences("jugger_brand_prefs", Context.MODE_PRIVATE)
+
+    private val _isDarkTheme = MutableStateFlow(uiPrefs.getBoolean("dark_theme", false))
+    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+
+    private val _isArbitralLine = MutableStateFlow(uiPrefs.getBoolean("arbitral_line", true))
+    val isArbitralLine: StateFlow<Boolean> = _isArbitralLine.asStateFlow()
+
+    fun toggleDarkTheme() {
+        val next = !_isDarkTheme.value
+        _isDarkTheme.value = next
+        uiPrefs.edit().putBoolean("dark_theme", next).apply()
+    }
+
+    fun setArbitralLine(arbitral: Boolean) {
+        _isArbitralLine.value = arbitral
+        uiPrefs.edit().putBoolean("arbitral_line", arbitral).apply()
+    }
 
     val teams: StateFlow<List<TeamEntity>> = repository.observeTeams()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

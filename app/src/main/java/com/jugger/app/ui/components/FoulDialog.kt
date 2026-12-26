@@ -38,6 +38,7 @@ import com.jugger.app.data.model.MatchFoulEntity
 import com.jugger.app.data.model.MatchPlayerEntity
 import com.jugger.app.data.model.TeamSide
 import com.jugger.app.domain.FoulRulesHelper
+import com.jugger.app.ui.theme.JuggerColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -125,10 +126,10 @@ fun FoulDialog(
     }
 
     val severities = listOf(
-        FoulSeverity.WARNING to Color(0xFF1976D2),
-        FoulSeverity.MINOR to Color(0xFFF57C00),
-        FoulSeverity.MEDIUM to Color(0xFFD84315),
-        FoulSeverity.SEVERE to Color(0xFFB71C1C)
+        FoulSeverity.WARNING to JuggerColors.AzulRey,
+        FoulSeverity.MINOR to JuggerColors.OroWcag,
+        FoulSeverity.MEDIUM to JuggerColors.Carmesi,
+        FoulSeverity.SEVERE to JuggerColors.CarmesiProfundo
     )
 
     val halfLabel = when (editingFoul?.half ?: currentHalf) {
@@ -390,10 +391,21 @@ fun FoulDialog(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     FoulRulesHelper.refereeRoles.forEach { role ->
+                        val zoneColor = JuggerColors.refereeRoleColor(role)
+                        val isLightZone = role == "AM1" || role == "APP"
                         FilterChip(
                             selected = refereeRole == role,
                             onClick = { refereeRole = role },
-                            label = { Text(role) }
+                            label = {
+                                Text(
+                                    role,
+                                    fontWeight = if (refereeRole == role) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = zoneColor,
+                                selectedLabelColor = if (isLightZone) JuggerColors.TextoClaro else Color.White
+                            )
                         )
                     }
                 }

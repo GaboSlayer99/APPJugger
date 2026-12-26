@@ -61,7 +61,11 @@ import com.jugger.app.data.model.TeamSide
 import com.jugger.app.domain.FoulRulesHelper
 import com.jugger.app.domain.MatchStatsCalculator
 import com.jugger.app.ui.JuggerViewModel
+import com.jugger.app.ui.components.BrandCard
 import com.jugger.app.ui.components.FoulDialog
+import com.jugger.app.ui.components.TricolorSignatureBar
+import com.jugger.app.ui.theme.BebasNeueFontFamily
+import com.jugger.app.ui.theme.JuggerColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,28 +122,31 @@ fun MatchScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(activeMatch.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(halfTitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Column {
+                TricolorSignatureBar()
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(activeMatch.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(halfTitle.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { isLocked = !isLocked }) {
+                            Icon(
+                                imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                contentDescription = "Bloquear controles"
+                            )
+                        }
+                        IconButton(
+                            enabled = !isLocked && !isTimeoutActive,
+                            onClick = { showFinishDialog = true }
+                        ) {
+                            Icon(Icons.Default.Flag, contentDescription = "Finalizar partido")
+                        }
                     }
-                },
-                actions = {
-                    IconButton(onClick = { isLocked = !isLocked }) {
-                        Icon(
-                            imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                            contentDescription = "Bloquear controles"
-                        )
-                    }
-                    IconButton(
-                        enabled = !isLocked && !isTimeoutActive,
-                        onClick = { showFinishDialog = true }
-                    ) {
-                        Icon(Icons.Default.Flag, contentDescription = "Finalizar partido")
-                    }
-                }
-            )
+                )
+            }
         }
     ) { padding ->
         Column(
@@ -151,11 +158,9 @@ fun MatchScreen(
         ) {
             // Independent 20-Stone Reorganization Timeout Card
             if (isTimeoutActive) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                    )
+                BrandCard(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    borderColor = JuggerColors.Oro
                 ) {
                     Column(
                         modifier = Modifier
@@ -185,8 +190,9 @@ fun MatchScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "$timeoutStone / $timeoutLimit",
-                            fontSize = 48.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = BebasNeueFontFamily,
+                            fontSize = 52.sp,
+                            letterSpacing = 1.5.sp,
                             color = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                         if (timeoutLimit > 0) {
@@ -255,7 +261,7 @@ fun MatchScreen(
             }
 
             // Stone Counter Card
-            Card(modifier = Modifier.fillMaxWidth()) {
+            BrandCard {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -265,12 +271,13 @@ fun MatchScreen(
                     Text(
                         text = if (currentHalf <= 2) "PIEDRAS ($halfTitle)" else "PIEDRAS (PRÓRROGA)",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = if (currentHalf <= 2) "$currentStone / $stonesPerHalf" else "$currentStone",
-                        fontSize = 54.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = BebasNeueFontFamily,
+                        fontSize = 62.sp,
+                        letterSpacing = 1.5.sp,
                         color = if (halfCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
 
@@ -384,11 +391,9 @@ fun MatchScreen(
                 fouls.filter { it.suspensionRoundsRemaining > 0 || it.isExpelled }
             }
             if (activeSanctions.isNotEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
+                BrandCard(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    borderColor = JuggerColors.Carmesi
                 ) {
                     Column(
                         modifier = Modifier
@@ -752,7 +757,7 @@ private fun TeamScoreCard(
     onScore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier) {
+    BrandCard(modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -776,8 +781,9 @@ private fun TeamScoreCard(
             )
             Text(
                 text = "$score",
-                fontSize = 48.sp,
-                fontWeight = FontWeight.ExtraBold
+                fontFamily = BebasNeueFontFamily,
+                fontSize = 54.sp,
+                letterSpacing = 1.sp
             )
             Button(
                 enabled = enabled,

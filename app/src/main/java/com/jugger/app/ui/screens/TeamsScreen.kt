@@ -50,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.jugger.app.data.model.TeamEntity
 import com.jugger.app.ui.JuggerViewModel
+import com.jugger.app.ui.components.BrandCard
+import com.jugger.app.ui.components.TricolorSignatureBar
 import com.jugger.app.ui.theme.TeamColorPresets
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,14 +68,17 @@ fun TeamsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Equipos y Jugadores") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+            Column {
+                TricolorSignatureBar()
+                TopAppBar(
+                    title = { Text("EQUIPOS Y JUGADORES", style = MaterialTheme.typography.titleLarge) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                        }
                     }
-                }
-            )
+                )
+            }
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { showAddTeamDialog = true }) {
@@ -104,7 +109,7 @@ fun TeamsScreen(
             ) {
                 items(teams, key = { it.id }) { team ->
                     val teamPlayers = players.filter { it.teamId == team.id }
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    BrandCard {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -203,8 +208,12 @@ fun TeamsScreen(
                                     .clip(CircleShape)
                                     .background(Color(colorHex))
                                     .border(
-                                        width = if (selectedColor == colorHex) 3.dp else 0.dp,
-                                        color = Color.White,
+                                        width = if (selectedColor == colorHex) 3.dp else 1.dp,
+                                        color = if (selectedColor == colorHex) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        },
                                         shape = CircleShape
                                     )
                                     .clickable { selectedColor = colorHex }

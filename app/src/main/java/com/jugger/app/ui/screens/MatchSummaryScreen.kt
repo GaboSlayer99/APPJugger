@@ -47,7 +47,11 @@ import com.jugger.app.data.model.TeamSide
 import com.jugger.app.domain.FoulRulesHelper
 import com.jugger.app.domain.MatchStatsCalculator
 import com.jugger.app.ui.JuggerViewModel
+import com.jugger.app.ui.components.BrandCard
 import com.jugger.app.ui.components.FoulDialog
+import com.jugger.app.ui.components.LoveLiveJuggerFooter
+import com.jugger.app.ui.components.TricolorSignatureBar
+import com.jugger.app.ui.theme.BebasNeueFontFamily
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,14 +80,17 @@ fun MatchSummaryScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Resumen del Partido") },
-                navigationIcon = {
-                    IconButton(onClick = onBackHome) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Inicio")
+            Column {
+                TricolorSignatureBar()
+                TopAppBar(
+                    title = { Text("RESUMEN DEL PARTIDO", style = MaterialTheme.typography.titleLarge) },
+                    navigationIcon = {
+                        IconButton(onClick = onBackHome) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Inicio")
+                        }
                     }
-                }
-            )
+                )
+            }
         }
     ) { padding ->
         Column(
@@ -95,7 +102,7 @@ fun MatchSummaryScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Final Score Card
-            Card(modifier = Modifier.fillMaxWidth()) {
+            BrandCard(borderColor = MaterialTheme.colorScheme.primary) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -103,17 +110,19 @@ fun MatchSummaryScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(activeMatch.title, style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "${activeMatch.teamAName}  ${activeMatch.teamAScore} - ${activeMatch.teamBScore}  ${activeMatch.teamBName}",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontFamily = BebasNeueFontFamily,
+                        fontSize = 30.sp,
+                        letterSpacing = 1.sp,
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Total piedras jugadas: ${activeMatch.totalStonesPlayed}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.secondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -373,6 +382,8 @@ fun MatchSummaryScreen(
                     }
                 }
             }
+
+            LoveLiveJuggerFooter()
         }
     }
 

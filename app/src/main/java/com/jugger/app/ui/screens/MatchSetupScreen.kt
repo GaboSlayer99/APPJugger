@@ -53,7 +53,10 @@ import androidx.compose.ui.unit.dp
 import com.jugger.app.data.model.PlayerEntity
 import com.jugger.app.data.model.TeamEntity
 import com.jugger.app.ui.JuggerViewModel
+import com.jugger.app.ui.components.BrandCard
 import com.jugger.app.ui.components.SignaturePadDialog
+import com.jugger.app.ui.components.TricolorSignatureBar
+import com.jugger.app.ui.theme.JuggerColors
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,14 +105,17 @@ fun MatchSetupScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Configurar Partido") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+            Column {
+                TricolorSignatureBar()
+                TopAppBar(
+                    title = { Text("CONFIGURAR PARTIDO", style = MaterialTheme.typography.titleLarge) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                        }
                     }
-                }
-            )
+                )
+            }
         }
     ) { padding ->
         Column(
@@ -297,7 +303,7 @@ private fun TeamValidationCard(
 ) {
     var expanded by remember { mutableStateOf(false) }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    BrandCard {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -372,11 +378,11 @@ private fun TeamValidationCard(
                             Icon(
                                 Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = Color(0xFF22C55E)
+                                tint = JuggerColors.VerdeSeguro
                             )
                             Text(
                                 text = "Equipo validado por el capitán",
-                                color = Color(0xFF22C55E),
+                                color = JuggerColors.VerdeSeguro,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
