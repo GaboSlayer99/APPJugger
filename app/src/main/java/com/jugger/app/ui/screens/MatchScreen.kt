@@ -1,6 +1,7 @@
 package com.jugger.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,11 +21,14 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,9 +54,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jugger.app.data.model.FoulSeverity
+import com.jugger.app.data.model.IncidentType
+import com.jugger.app.data.model.MatchFoulEntity
 import com.jugger.app.data.model.TeamSide
+import com.jugger.app.domain.FoulRulesHelper
 import com.jugger.app.domain.MatchStatsCalculator
 import com.jugger.app.ui.JuggerViewModel
+import com.jugger.app.ui.components.FoulDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,11 +71,18 @@ fun MatchScreen(
     onMatchFinished: (Long) -> Unit
 ) {
     val match by viewModel.observeMatch(matchId).collectAsState(initial = null)
+    val players by viewModel.observeMatchPlayers(matchId).collectAsState(initial = emptyList())
     val events by viewModel.observePointEvents(matchId).collectAsState(initial = emptyList())
+    val incidents by viewModel.observeMatchIncidents(matchId).collectAsState(initial = emptyList())
+    val fouls by viewModel.observeMatchFouls(matchId).collectAsState(initial = emptyList())
     val timerState by viewModel.timerState.collectAsState()
 
     var isLocked by remember { mutableStateOf(false) }
     var showFinishDialog by remember { mutableStateOf(false) }
+    var showAnnulDialog by remember { mutableStateOf(false) }
+    var showTimeoutCaptainDialog by remember { mutableStateOf(false) }
+    var showNewFoulDialog by remember { mutableStateOf(false) }
+    var editingFoul by remember { mutableStateOf<MatchFoulEntity?>(null) }
 
     LaunchedEffect(match?.id) {
         match?.let { viewModel.resumeExistingMatchInService(it) }
@@ -76,9 +92,17 @@ fun MatchScreen(
 
     val currentHalf = if (timerState.matchId == matchId) timerState.currentHalf else activeMatch.currentHalf
     val currentStone = if (timerState.matchId == matchId) timerState.currentStone else activeMatch.currentStone
+    val totalStonesPlayed = if (timerState.matchId == matchId) timerState.totalStonesPlayed else activeMatch.totalStonesPlayed
     val stonesPerHalf = activeMatch.stonesPerHalf
     val isRunning = timerState.matchId == matchId && timerState.isRunning
     val halfCompleted = timerState.matchId == matchId && timerState.halfCompleted
+
+    val isTimeoutActive = timerState.matchId == matchId && timerState.isTimeoutActive
+    val isTimeoutRunning = timerState.matchId == matchId && timerState.isTimeoutRunning
+    val timeoutStone = timerState.timeoutStone
+    val timeoutLimit = timerState.timeoutLimit
+    val timeoutCompleted = timerState.timeoutCompleted
+    val timeoutRequestedBy = timerState.timeoutRequestedBy
 
     val halfTitle = when (currentHalf) {
         1 -> "1.ª Mitad"
@@ -109,7 +133,7 @@ fun MatchScreen(
                         )
                     }
                     IconButton(
-                        enabled = !isLocked,
+                        enabled = !isLocked && !isTimeoutActive,
                         onClick = { showFinishDialog = true }
                     ) {
                         Icon(Icons.Default.Flag, contentDescription = "Finalizar partido")
@@ -125,6 +149,111 @@ fun MatchScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Independent 20-Stone Reorganization Timeout Card
+            if (isTimeoutActive) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "REORGANIZACIÓN ($timeoutLimit PIEDRAS)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        if (timeoutRequestedBy.isNotBlank()) {
+                            Text(
+                                text = "Capitán: $timeoutRequestedBy",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                        Text(
+                            text = "Tiempo de juego pausado en Piedra $currentStone",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "$timeoutStone / $timeoutLimit",
+                            fontSize = 48.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        if (timeoutLimit > 0) {
+                            LinearProgressIndicator(
+                                progress = { (timeoutStone.toFloat() / timeoutLimit.toFloat()).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        if (timeoutCompleted) {
+                            Text(
+                                text = "¡$timeoutLimit piedras completadas!",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                enabled = !isLocked,
+                                onClick = { viewModel.finishReorgTimeout() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Text("CONTINUAR PARTIDO", fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    enabled = !isLocked,
+                                    onClick = {
+                                        if (isTimeoutRunning) viewModel.pauseReorgTimeout() else viewModel.resumeReorgTimeout()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isTimeoutRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = null
+                                    )
+                                    Text(
+                                        text = if (isTimeoutRunning) " PAUSAR" else " REANUDAR",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                OutlinedButton(
+                                    enabled = !isLocked,
+                                    onClick = { viewModel.finishReorgTimeout() },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                ) {
+                                    Text("VOLVER", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Stone Counter Card
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -170,7 +299,7 @@ fun MatchScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
-                            enabled = !isLocked && currentStone > 0,
+                            enabled = !isLocked && !isTimeoutActive && currentStone > 0,
                             onClick = { viewModel.adjustStone(-1) },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -178,7 +307,7 @@ fun MatchScreen(
                         }
 
                         Button(
-                            enabled = !isLocked && !halfCompleted,
+                            enabled = !isLocked && !isTimeoutActive && !halfCompleted,
                             onClick = {
                                 if (isRunning) viewModel.pauseTimer() else viewModel.startTimer()
                             },
@@ -198,7 +327,7 @@ fun MatchScreen(
                         }
 
                         OutlinedButton(
-                            enabled = !isLocked,
+                            enabled = !isLocked && !isTimeoutActive,
                             onClick = { viewModel.adjustStone(1) },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -206,10 +335,35 @@ fun MatchScreen(
                         }
                     }
 
-                    if (halfCompleted || currentHalf < 2) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        TextButton(
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            enabled = !isLocked && !isTimeoutActive && !halfCompleted,
+                            onClick = { showTimeoutCaptainDialog = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Timer, contentDescription = null)
+                            Text(" 20 Piedras", fontWeight = FontWeight.SemiBold)
+                        }
+
+                        OutlinedButton(
                             enabled = !isLocked,
+                            onClick = { showNewFoulDialog = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null)
+                            Text(" Falta", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    if (halfCompleted || currentHalf < 2) {
+                        TextButton(
+                            enabled = !isLocked && !isTimeoutActive,
                             onClick = { viewModel.nextHalf() }
                         ) {
                             Icon(Icons.Default.SkipNext, contentDescription = null)
@@ -225,6 +379,48 @@ fun MatchScreen(
                 }
             }
 
+            // Active Suspensions / Expulsions Banner (Cap. 5.4 & 5.5)
+            val activeSanctions = remember(fouls) {
+                fouls.filter { it.suspensionRoundsRemaining > 0 || it.isExpelled }
+            }
+            if (activeSanctions.isNotEmpty()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "SANCIONES ACTIVAS EN CANCHA",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        activeSanctions.forEach { f ->
+                            val teamName = if (f.teamSide == TeamSide.A) activeMatch.teamAName else activeMatch.teamBName
+                            val numStr = if (f.playerNumber.isNotBlank()) "#${f.playerNumber} " else ""
+                            val statusStr = if (f.isExpelled) {
+                                "EXPULSADO"
+                            } else {
+                                "Suspendido: ${f.suspensionRoundsRemaining} ronda(s) restante(s)"
+                            }
+                            Text(
+                                text = "• $numStr${f.playerName} ($teamName) — $statusStr",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+            }
+
             // Scoreboard for 2 Teams
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -234,7 +430,7 @@ fun MatchScreen(
                     teamName = activeMatch.teamAName,
                     score = activeMatch.teamAScore,
                     colorHex = activeMatch.teamAColorHex,
-                    enabled = !isLocked,
+                    enabled = !isLocked && !isTimeoutActive,
                     onScore = { viewModel.recordPoint(matchId, TeamSide.A) },
                     modifier = Modifier.weight(1f)
                 )
@@ -242,29 +438,29 @@ fun MatchScreen(
                     teamName = activeMatch.teamBName,
                     score = activeMatch.teamBScore,
                     colorHex = activeMatch.teamBColorHex,
-                    enabled = !isLocked,
+                    enabled = !isLocked && !isTimeoutActive,
                     onScore = { viewModel.recordPoint(matchId, TeamSide.B) },
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            // Recent Points Log + Undo
+            // Recent Points Log + Annul Point
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Puntos registrados (${events.size})",
+                    text = "Puntos (${events.size}) • Faltas (${fouls.size}) • Inc. (${incidents.size})",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
                 TextButton(
-                    enabled = !isLocked && events.isNotEmpty(),
-                    onClick = { viewModel.undoLastPoint(matchId) }
+                    enabled = !isLocked && !isTimeoutActive && events.isNotEmpty(),
+                    onClick = { showAnnulDialog = true }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null)
-                    Text(" Deshacer último")
+                    Text(" Anular punto")
                 }
             }
 
@@ -296,8 +492,229 @@ fun MatchScreen(
                         }
                     }
                 }
+
+                if (fouls.isNotEmpty()) {
+                    item {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Faltas y sanciones (${fouls.size}) — toca para editar",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    itemsIndexed(fouls.reversed()) { _, f ->
+                        val teamName = if (f.teamSide == TeamSide.A) activeMatch.teamAName else activeMatch.teamBName
+                        val sevLabel = FoulRulesHelper.severityShortLabel(f.severity).uppercase()
+                        val numStr = if (f.playerNumber.isNotBlank()) "#${f.playerNumber} " else ""
+                        val cardBg = when (f.severity) {
+                            FoulSeverity.SEVERE, FoulSeverity.MEDIUM -> MaterialTheme.colorScheme.errorContainer
+                            else -> MaterialTheme.colorScheme.secondaryContainer
+                        }
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isLocked) { editingFoul = f },
+                            colors = CardDefaults.cardColors(containerColor = cardBg)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "[$sevLabel • M${f.half} P.${f.stoneNumber}] $numStr${f.playerName} ($teamName)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${f.summary} — ${f.actionTaken}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (incidents.isNotEmpty()) {
+                    item {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Registro arbitral",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                    itemsIndexed(incidents.reversed()) { _, inc ->
+                        val badge = if (inc.type == IncidentType.POINT_ANNULLED) "ANULACIÓN" else "20 PIEDRAS"
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "[$badge • M${inc.half}] ${inc.details}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+
+    if (showTimeoutCaptainDialog) {
+        AlertDialog(
+            onDismissRequest = { showTimeoutCaptainDialog = false },
+            title = { Text("Solicitar 20 piedras") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Selecciona qué capitán solicita el tiempo de reorganización. " +
+                            "El partido se pausará en la piedra $currentStone y quedará registrado en el acta."
+                    )
+                    Button(
+                        onClick = {
+                            showTimeoutCaptainDialog = false
+                            viewModel.requestReorgTimeout(matchId, TeamSide.A, 20)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(activeMatch.teamAColorHex)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Capitán — ${activeMatch.teamAName}", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = {
+                            showTimeoutCaptainDialog = false
+                            viewModel.requestReorgTimeout(matchId, TeamSide.B, 20)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(activeMatch.teamBColorHex)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Capitán — ${activeMatch.teamBName}", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showTimeoutCaptainDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (showAnnulDialog) {
+        val lastEvent = events.lastOrNull()
+        if (lastEvent != null) {
+            val preview = MatchStatsCalculator.calculateStateBeforeLastPoint(
+                lastEvent = lastEvent,
+                currentHalf = currentHalf,
+                currentStone = currentStone,
+                totalStonesPlayed = totalStonesPlayed
+            )
+            val lastTeamName = if (lastEvent.teamSide == TeamSide.A) activeMatch.teamAName else activeMatch.teamBName
+            val restoredHalfTitle = when (preview.restoredHalf) {
+                1 -> "1.ª Mitad"
+                2 -> "2.ª Mitad"
+                else -> "Prórroga"
+            }
+
+            AlertDialog(
+                onDismissRequest = { showAnnulDialog = false },
+                title = { Text("¿Anular último punto?") },
+                text = {
+                    Text(
+                        "Se anulará el punto de $lastTeamName.\n\n" +
+                            "El contador se pausará y volverá a la piedra ${preview.restoredStone} ($restoredHalfTitle), " +
+                            "restaurando ${preview.stonesRestored} piedras para reiniciar la jugada. " +
+                            "Esta acción quedará registrada en el reporte arbitral."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showAnnulDialog = false
+                            viewModel.undoLastPoint(matchId)
+                        }
+                    ) {
+                        Text("Anular y Restaurar")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAnnulDialog = false }) {
+                        Text("Cancelar")
+                    }
+                }
+            )
+        } else {
+            showAnnulDialog = false
+        }
+    }
+
+    if (showNewFoulDialog) {
+        FoulDialog(
+            match = activeMatch,
+            players = players,
+            existingFouls = fouls,
+            currentHalf = currentHalf,
+            currentStone = currentStone,
+            onDismiss = { showNewFoulDialog = false },
+            onConfirmNew = { severity, teamSide, playerName, playerNumber, playerRole, gamePhase,
+                             refereeRole, refereeName, summary, actionTaken, hasVideo, hasPhoto,
+                             witnesses, observations, sentToCommittee, pauseMatch ->
+                showNewFoulDialog = false
+                viewModel.recordFoul(
+                    matchId = matchId,
+                    severity = severity,
+                    teamSide = teamSide,
+                    playerName = playerName,
+                    playerNumber = playerNumber,
+                    playerRole = playerRole,
+                    gamePhase = gamePhase,
+                    refereeRole = refereeRole,
+                    refereeName = refereeName,
+                    summary = summary,
+                    actionTaken = actionTaken,
+                    hasVideo = hasVideo,
+                    hasPhoto = hasPhoto,
+                    witnesses = witnesses,
+                    observations = observations,
+                    sentToCommittee = sentToCommittee,
+                    pauseMatch = pauseMatch
+                )
+            }
+        )
+    }
+
+    editingFoul?.let { foulToEdit ->
+        FoulDialog(
+            match = activeMatch,
+            players = players,
+            existingFouls = fouls,
+            currentHalf = currentHalf,
+            currentStone = currentStone,
+            editingFoul = foulToEdit,
+            onDismiss = { editingFoul = null },
+            onConfirmEdit = { updated ->
+                editingFoul = null
+                viewModel.updateFoul(updated)
+            },
+            onDeleteFoul = { toDelete ->
+                editingFoul = null
+                viewModel.deleteFoul(toDelete)
+            }
+        )
     }
 
     if (showFinishDialog) {

@@ -16,6 +16,13 @@ data class MatchStats(
     val teamBPointsByHalf: Map<Int, Int>
 )
 
+data class PointRollbackResult(
+    val restoredHalf: Int,
+    val restoredStone: Int,
+    val restoredTotalStones: Int,
+    val stonesRestored: Int
+)
+
 object MatchStatsCalculator {
 
     /**
@@ -32,6 +39,35 @@ object MatchStatsCalculator {
             .lastOrNull { it.half == currentHalf }
             ?.stoneNumber ?: 0
         return (currentStone - lastStoneInHalf).coerceAtLeast(0)
+    }
+
+    /**
+     * Calculates the exact match stone state to restore when annulling the last point
+     * so the play can be restarted from where it began.
+     */
+    fun calculateStateBeforeLastPoint(
+        lastEvent: PointEventEntity,
+        currentHalf: Int,
+        currentStone: Int,
+        totalStonesPlayed: Int
+    ): PointRollbackResult {
+        val targetHalf = lastEvent.half
+        val targetStone = (lastEvent.stoneNumber - lastEvent.stonesSinceLastPoint).coerceAtLeast(0)
+
+        val stonesRolledBack = if (currentHalf == targetHalf) {
+            (currentStone - targetStone).coerceAtLeast(0)
+        } else {
+            (currentStone + (lastEvent.stoneNumber - targetStone)).coerceAtLeast(0)
+        }
+
+        val targetTotalStones = (totalStonesPlayed - stonesRolledBack).coerceAtLeast(0)
+
+        return PointRollbackResult(
+            restoredHalf = targetHalf,
+            restoredStone = targetStone,
+            restoredTotalStones = targetTotalStones,
+            stonesRestored = stonesRolledBack
+        )
     }
 
     fun calculate(events: List<PointEventEntity>): MatchStats {

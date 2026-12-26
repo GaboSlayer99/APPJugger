@@ -15,6 +15,18 @@ object MatchStatus {
     const val FINISHED = "FINISHED"
 }
 
+object IncidentType {
+    const val POINT_ANNULLED = "POINT_ANNULLED"
+    const val TIMEOUT_REQUESTED = "TIMEOUT_REQUESTED"
+}
+
+object FoulSeverity {
+    const val WARNING = "WARNING"   // Llamado de atención
+    const val MINOR = "MINOR"       // Falta leve (8 piedras arrodillado)
+    const val MEDIUM = "MEDIUM"     // Falta media (suspensión 3 rondas)
+    const val SEVERE = "SEVERE"     // Falta grave (expulsión inmediata)
+}
+
 @Entity(tableName = "teams")
 data class TeamEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -110,5 +122,68 @@ data class PointEventEntity(
     val stonesSinceLastPoint: Int,
     val teamAScoreAfter: Int,
     val teamBScoreAfter: Int,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "match_incidents",
+    foreignKeys = [
+        ForeignKey(
+            entity = MatchEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["matchId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("matchId")]
+)
+data class MatchIncidentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val matchId: Long,
+    val type: String,
+    val teamSide: String,
+    val half: Int,
+    val stoneAtEvent: Int,
+    val restoredToStone: Int = 0,
+    val stonesRestored: Int = 0,
+    val details: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "match_fouls",
+    foreignKeys = [
+        ForeignKey(
+            entity = MatchEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["matchId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("matchId")]
+)
+data class MatchFoulEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val matchId: Long,
+    val severity: String, // FoulSeverity
+    val teamSide: String, // TeamSide.A or TeamSide.B
+    val playerName: String,
+    val playerNumber: String = "",
+    val playerRole: String = "",
+    val half: Int,
+    val stoneNumber: Int,
+    val gamePhase: String = "",
+    val refereeRole: String = "AC",
+    val refereeName: String = "",
+    val summary: String,
+    val actionTaken: String,
+    val hasVideo: Boolean = false,
+    val hasPhoto: Boolean = false,
+    val witnesses: String = "",
+    val observations: String = "",
+    val sentToCommittee: Boolean = false,
+    val suspensionRoundsTotal: Int = 0,
+    val suspensionRoundsRemaining: Int = 0,
+    val isExpelled: Boolean = false,
     val timestamp: Long = System.currentTimeMillis()
 )

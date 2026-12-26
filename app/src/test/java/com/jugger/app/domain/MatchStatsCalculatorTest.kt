@@ -55,4 +55,80 @@ class MatchStatsCalculatorTest {
         assertEquals(18.0, stats.teamAAvgStonesPerPoint!!, 0.001)
         assertNull(stats.teamBAvgStonesPerPoint)
     }
+
+    @Test
+    fun rollsBackFirstPointOfFirstHalfToZero() {
+        val firstPoint = PointEventEntity(
+            matchId = 1,
+            teamSide = TeamSide.A,
+            half = 1,
+            stoneNumber = 14,
+            stonesSinceLastPoint = 14,
+            teamAScoreAfter = 1,
+            teamBScoreAfter = 0
+        )
+
+        val result = MatchStatsCalculator.calculateStateBeforeLastPoint(
+            lastEvent = firstPoint,
+            currentHalf = 1,
+            currentStone = 14,
+            totalStonesPlayed = 14
+        )
+
+        assertEquals(1, result.restoredHalf)
+        assertEquals(0, result.restoredStone)
+        assertEquals(0, result.restoredTotalStones)
+        assertEquals(14, result.stonesRestored)
+    }
+
+    @Test
+    fun rollsBackPointAndExtraElapsedStonesToPreviousPointStone() {
+        val secondPoint = PointEventEntity(
+            matchId = 1,
+            teamSide = TeamSide.B,
+            half = 1,
+            stoneNumber = 30,
+            stonesSinceLastPoint = 16,
+            teamAScoreAfter = 1,
+            teamBScoreAfter = 1
+        )
+
+        // 3 extra stones ticked after the point before referee annulled it
+        val result = MatchStatsCalculator.calculateStateBeforeLastPoint(
+            lastEvent = secondPoint,
+            currentHalf = 1,
+            currentStone = 33,
+            totalStonesPlayed = 33
+        )
+
+        assertEquals(1, result.restoredHalf)
+        assertEquals(14, result.restoredStone)
+        assertEquals(14, result.restoredTotalStones)
+        assertEquals(19, result.stonesRestored)
+    }
+
+    @Test
+    fun rollsBackFirstPointOfSecondHalfPreservingFirstHalfTotal() {
+        val firstPointHalf2 = PointEventEntity(
+            matchId = 1,
+            teamSide = TeamSide.A,
+            half = 2,
+            stoneNumber = 9,
+            stonesSinceLastPoint = 9,
+            teamAScoreAfter = 4,
+            teamBScoreAfter = 3
+        )
+
+        val result = MatchStatsCalculator.calculateStateBeforeLastPoint(
+            lastEvent = firstPointHalf2,
+            currentHalf = 2,
+            currentStone = 9,
+            totalStonesPlayed = 109
+        )
+
+        assertEquals(2, result.restoredHalf)
+        assertEquals(0, result.restoredStone)
+        assertEquals(100, result.restoredTotalStones)
+        assertEquals(9, result.stonesRestored)
+    }
 }

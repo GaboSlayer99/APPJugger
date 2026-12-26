@@ -7,6 +7,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.jugger.app.data.model.MatchEntity
+import com.jugger.app.data.model.MatchFoulEntity
+import com.jugger.app.data.model.MatchIncidentEntity
 import com.jugger.app.data.model.MatchPlayerEntity
 import com.jugger.app.data.model.PlayerEntity
 import com.jugger.app.data.model.PointEventEntity
@@ -83,4 +85,30 @@ interface JuggerDao {
 
     @Delete
     suspend fun deletePointEvent(event: PointEventEntity)
+
+    // Match incidents (annulled points, 20-stone reorganization timeouts)
+    @Query("SELECT * FROM match_incidents WHERE matchId = :matchId ORDER BY id ASC")
+    fun observeMatchIncidents(matchId: Long): Flow<List<MatchIncidentEntity>>
+
+    @Query("SELECT * FROM match_incidents WHERE matchId = :matchId ORDER BY id ASC")
+    suspend fun getMatchIncidents(matchId: Long): List<MatchIncidentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMatchIncident(incident: MatchIncidentEntity): Long
+
+    // Match fouls (Manual Oficial de Arbitraje Jugger Colombia 2025)
+    @Query("SELECT * FROM match_fouls WHERE matchId = :matchId ORDER BY id ASC")
+    fun observeMatchFouls(matchId: Long): Flow<List<MatchFoulEntity>>
+
+    @Query("SELECT * FROM match_fouls WHERE matchId = :matchId ORDER BY id ASC")
+    suspend fun getMatchFouls(matchId: Long): List<MatchFoulEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMatchFoul(foul: MatchFoulEntity): Long
+
+    @Update
+    suspend fun updateMatchFoul(foul: MatchFoulEntity)
+
+    @Delete
+    suspend fun deleteMatchFoul(foul: MatchFoulEntity)
 }

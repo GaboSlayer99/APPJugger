@@ -10,10 +10,14 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.os.Environment
+import com.jugger.app.data.model.IncidentType
 import com.jugger.app.data.model.MatchEntity
+import com.jugger.app.data.model.MatchFoulEntity
+import com.jugger.app.data.model.MatchIncidentEntity
 import com.jugger.app.data.model.MatchPlayerEntity
 import com.jugger.app.data.model.PointEventEntity
 import com.jugger.app.data.model.TeamSide
+import com.jugger.app.domain.FoulRulesHelper
 import com.jugger.app.domain.MatchStatsCalculator
 import java.io.File
 import java.io.FileOutputStream
@@ -26,7 +30,9 @@ class MatchPdfGenerator(private val context: Context) {
     fun generate(
         match: MatchEntity,
         players: List<MatchPlayerEntity>,
-        events: List<PointEventEntity>
+        events: List<PointEventEntity>,
+        incidents: List<MatchIncidentEntity> = emptyList(),
+        fouls: List<MatchFoulEntity> = emptyList()
     ): File {
         val stats = MatchStatsCalculator.calculate(events)
         val document = PdfDocument()
@@ -267,6 +273,156 @@ class MatchPdfGenerator(private val context: Context) {
                 canvas.drawText("${ev.stoneNumber}", colX[4] + 4f, y + 14f, bodyPaint)
                 canvas.drawText("${ev.stonesSinceLastPoint} piedras", colX[5] + 4f, y + 14f, boldBodyPaint)
                 y += 20f
+            }
+        }
+
+        // 6. Referee Incidents (Annulled Points & 20-Stone Timeouts)
+        y += 18f
+        newPageIfNeeded(68f)
+        canvas.drawText("Registro Arbitral: Anulaciones y Tiempos de Reorganización", margin, y, sectionPaint)
+        y += 14f
+
+        val incColX = floatArrayOf(
+            margin,           // #
+            margin + 28f,     // Mitad
+            margin + 86f,     // Tipo
+            margin + 178f     // Detalle
+        )
+
+        fun drawIncidentsHeader() {
+            canvas.drawRect(margin, y, pageWidth - margin, y + 22f, headerBgPaint)
+            val thPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 9.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            canvas.drawText("#", incColX[0] + 6f, y + 15f, thPaint)
+            canvas.drawText("Mitad", incColX[1] + 4f, y + 15f, thPaint)
+            canvas.drawText("Tipo", incColX[2] + 4f, y + 15f, thPaint)
+            canvas.drawText("Reporte", incColX[3] + 4f, y + 15f, thPaint)
+            y += 22f
+        }
+
+        drawIncidentsHeader()
+
+        if (incidents.isEmpty()) {
+            canvas.drawText(
+                "No se registraron anulaciones ni tiempos de reorganización.",
+                margin + 8f,
+                y + 18f,
+                mutedPaint
+            )
+            y += 24f
+        } else {
+            incidents.forEachIndexed { index, inc ->
+                if (y + 20f > pageHeight - margin) {
+                    document.finishPage(page)
+                    pageNumber++
+                    page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+                    canvas = page.canvas
+                    y = margin
+                    drawIncidentsHeader()
+                }
+                if (index % 2 == 1) {
+                    canvas.drawRect(margin, y, pageWidth - margin, y + 20f, cardBgPaint)
+                }
+                val halfStr = when (inc.half) {
+                    1 -> "1.ª Mitad"
+                    2 -> "2.ª Mitad"
+                    else -> "Prórroga"
+                }
+                val typeStr = if (inc.type == IncidentType.POINT_ANNULLED) "Anulación" else "20 Piedras"
+                canvas.drawText("${index + 1}", incColX[0] + 6f, y + 14f, bodyPaint)
+                canvas.drawText(halfStr, incColX[1] + 4f, y + 14f, bodyPaint)
+                canvas.drawText(typeStr, incColX[2] + 4f, y + 14f, boldBodyPaint)
+                canvas.drawText(inc.details.take(62), incColX[3] + 4f, y + 14f, bodyPaint)
+                y += 20f
+            }
+        }
+
+        // 7. Official Fouls & Disciplinary Sanctions (Manual Oficial de Arbitraje 2025 - Cap. 8)
+        y += 18f
+        newPageIfNeeded(72f)
+        canvas.drawText("Formato Oficial de Faltas y Sanciones Disciplinarias", margin, y, sectionPaint)
+        y += 14f
+
+        if (fouls.isEmpty()) {
+            canvas.drawText(
+                "No se registraron llamados de atención ni faltas en este partido.",
+                margin + 8f,
+                y + 14f,
+                mutedPaint
+            )
+            y += 22f
+        } else {
+            val teamAFoulsCount = fouls.count { it.teamSide == TeamSide.A }
+            val teamBFoulsCount = fouls.count { it.teamSide == TeamSide.B }
+            canvas.drawText(
+                "Totales: ${match.teamAName} ($teamAFoulsCount)   •   ${match.teamBName} ($teamBFoulsCount)",
+                margin,
+                y + 10f,
+                boldBodyPaint
+            )
+            y += 20f
+
+            fouls.forEachIndexed { index, f ->
+                val blockHeight = 76f
+                newPageIfNeeded(blockHeight + 8f)
+
+                canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + blockHeight), 5f, 5f, cardBgPaint)
+                canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + blockHeight), 5f, 5f, borderPaint)
+
+                val halfStr = when (f.half) {
+                    1 -> "1.ª Mitad"
+                    2 -> "2.ª Mitad"
+                    else -> "Prórroga"
+                }
+                val phaseStr = if (f.gamePhase.isNotBlank()) " (${f.gamePhase})" else ""
+                val teamName = if (f.teamSide == TeamSide.A) match.teamAName else match.teamBName
+                val numStr = if (f.playerNumber.isNotBlank()) "#${f.playerNumber} " else ""
+                val roleStr = if (f.playerRole.isNotBlank()) " - ${f.playerRole}" else ""
+                val refStr = listOf(f.refereeRole, f.refereeName).filter { it.isNotBlank() }.joinToString(" / ")
+                val evList = buildList {
+                    if (f.hasVideo) add("Video")
+                    if (f.hasPhoto) add("Foto")
+                    if (f.witnesses.isNotBlank()) add("Testigos: ${f.witnesses}")
+                }
+                val evStr = if (evList.isEmpty()) "Ninguna" else evList.joinToString(", ")
+                val commStr = if (f.sentToCommittee) "Sí (Comité)" else "No"
+
+                canvas.drawText(
+                    "#${index + 1}  ${FoulRulesHelper.severityLabel(f.severity).uppercase()}   |   $halfStr - Piedra ${f.stoneNumber}$phaseStr",
+                    margin + 10f,
+                    y + 15f,
+                    boldBodyPaint
+                )
+                canvas.drawText(
+                    "Jugador: $numStr${f.playerName}$roleStr ($teamName)   |   Reporta: $refStr".take(86),
+                    margin + 10f,
+                    y + 30f,
+                    bodyPaint
+                )
+                canvas.drawText(
+                    "Resumen: ${f.summary}".take(86),
+                    margin + 10f,
+                    y + 44f,
+                    bodyPaint
+                )
+                canvas.drawText(
+                    "Acción: ${f.actionTaken}".take(86),
+                    margin + 10f,
+                    y + 57f,
+                    bodyPaint
+                )
+                canvas.drawText(
+                    "Evidencias: $evStr   |   Comité: $commStr" +
+                        if (f.observations.isNotBlank()) "   |   Obs: ${f.observations}" else "",
+                    margin + 10f,
+                    y + 70f,
+                    mutedPaint
+                )
+
+                y += blockHeight + 8f
             }
         }
 

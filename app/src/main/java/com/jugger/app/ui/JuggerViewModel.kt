@@ -6,13 +6,18 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jugger.app.JuggerApplication
+import com.jugger.app.data.model.FoulSeverity
+import com.jugger.app.data.model.IncidentType
 import com.jugger.app.data.model.MatchEntity
+import com.jugger.app.data.model.MatchFoulEntity
+import com.jugger.app.data.model.MatchIncidentEntity
 import com.jugger.app.data.model.MatchPlayerEntity
 import com.jugger.app.data.model.MatchStatus
 import com.jugger.app.data.model.PlayerEntity
 import com.jugger.app.data.model.PointEventEntity
 import com.jugger.app.data.model.TeamEntity
 import com.jugger.app.data.model.TeamSide
+import com.jugger.app.domain.FoulRulesHelper
 import com.jugger.app.domain.MatchStatsCalculator
 import com.jugger.app.pdf.MatchPdfGenerator
 import com.jugger.app.service.StoneTimerService
@@ -70,6 +75,8 @@ class JuggerViewModel(application: Application) : AndroidViewModel(application) 
     fun observeMatch(matchId: Long): Flow<MatchEntity?> = repository.observeMatch(matchId)
     fun observeMatchPlayers(matchId: Long): Flow<List<MatchPlayerEntity>> = repository.observeMatchPlayers(matchId)
     fun observePointEvents(matchId: Long): Flow<List<PointEventEntity>> = repository.observePointEvents(matchId)
+    fun observeMatchIncidents(matchId: Long): Flow<List<MatchIncidentEntity>> = repository.observeMatchIncidents(matchId)
+    fun observeMatchFouls(matchId: Long): Flow<List<MatchFoulEntity>> = repository.observeMatchFouls(matchId)
 
     fun addTeam(name: String, colorHex: Long) {
         if (name.isBlank()) return
@@ -182,6 +189,39 @@ class JuggerViewModel(application: Application) : AndroidViewModel(application) 
     fun adjustStone(delta: Int) = StoneTimerService.adjustStone(getApplication(), delta)
     fun nextHalf() = StoneTimerService.nextHalf(getApplication())
 
+    fun requestReorgTimeout(matchId: Long, teamSide: String, stones: Int = 20) {
+        viewModelScope.launch {
+            val match = repository.getMatchById(matchId) ?: return@launch
+            if (match.status != MatchStatus.IN_PROGRESS) return@launch
+
+            val tState = timerState.value
+            val currentHalf = if (tState.matchId == matchId) tState.currentHalf else match.currentHalf
+            val currentStone = if (tState.matchId == matchId) tState.currentStone else match.currentStone
+            val teamName = if (teamSide == TeamSide.A) match.teamAName else match.teamBName
+
+            StoneTimerService.startTimeout(
+                context = getApplication(),
+                limit = stones,
+                requestedBy = teamName
+            )
+
+            repository.insertMatchIncident(
+                MatchIncidentEntity(
+                    matchId = matchId,
+                    type = IncidentType.TIMEOUT_REQUESTED,
+                    teamSide = teamSide,
+                    half = currentHalf,
+                    stoneAtEvent = currentStone,
+                    details = "Capitán de $teamName solicitó $stones piedras de reorganización (P.$currentStone)"
+                )
+            )
+        }
+    }
+
+    fun pauseReorgTimeout() = StoneTimerService.pauseTimeout(getApplication())
+    fun resumeReorgTimeout() = StoneTimerService.resumeTimeout(getApplication())
+    fun finishReorgTimeout() = StoneTimerService.finishTimeout(getApplication())
+
     fun recordPoint(matchId: Long, teamSide: String) {
         viewModelScope.launch {
             val match = repository.getMatchById(matchId) ?: return@launch
@@ -226,24 +266,143 @@ class JuggerViewModel(application: Application) : AndroidViewModel(application) 
                     totalStonesPlayed = totalStones
                 )
             )
+
+            // Advance active medium-foul round suspensions by 1 completed round
+            val updatedFouls = FoulRulesHelper.advanceSuspensionsAfterPoint(repository.getMatchFouls(matchId))
+            updatedFouls.forEach { repository.updateMatchFoul(it) }
         }
+    }
+
+    fun recordFoul(
+        matchId: Long,
+        severity: String,
+        teamSide: String,
+        playerName: String,
+        playerNumber: String,
+        playerRole: String,
+        gamePhase: String,
+        refereeRole: String,
+        refereeName: String,
+        summary: String,
+        actionTaken: String,
+        hasVideo: Boolean,
+        hasPhoto: Boolean,
+        witnesses: String,
+        observations: String,
+        sentToCommittee: Boolean,
+        pauseMatch: Boolean
+    ) {
+        if (playerName.isBlank() || summary.isBlank()) return
+        viewModelScope.launch {
+            val match = repository.getMatchById(matchId) ?: return@launch
+            if (match.status != MatchStatus.IN_PROGRESS) return@launch
+
+            if ((pauseMatch || severity == FoulSeverity.SEVERE) && timerState.value.isRunning) {
+                StoneTimerService.pause(getApplication())
+            }
+
+            val tState = timerState.value
+            val currentHalf = if (tState.matchId == matchId) tState.currentHalf else match.currentHalf
+            val currentStone = if (tState.matchId == matchId) tState.currentStone else match.currentStone
+
+            val suspensionRounds = FoulRulesHelper.defaultSuspensionRoundsFor(severity)
+            val isExpelled = severity == FoulSeverity.SEVERE
+            val finalAction = actionTaken.ifBlank { FoulRulesHelper.defaultActionFor(severity) }
+
+            repository.insertMatchFoul(
+                MatchFoulEntity(
+                    matchId = matchId,
+                    severity = severity,
+                    teamSide = teamSide,
+                    playerName = playerName.trim(),
+                    playerNumber = playerNumber.trim(),
+                    playerRole = playerRole.trim(),
+                    half = currentHalf,
+                    stoneNumber = currentStone,
+                    gamePhase = gamePhase.trim(),
+                    refereeRole = refereeRole.ifBlank { "AC" },
+                    refereeName = refereeName.trim(),
+                    summary = summary.trim(),
+                    actionTaken = finalAction.trim(),
+                    hasVideo = hasVideo,
+                    hasPhoto = hasPhoto,
+                    witnesses = witnesses.trim(),
+                    observations = observations.trim(),
+                    sentToCommittee = sentToCommittee || isExpelled,
+                    suspensionRoundsTotal = suspensionRounds,
+                    suspensionRoundsRemaining = suspensionRounds,
+                    isExpelled = isExpelled
+                )
+            )
+        }
+    }
+
+    fun updateFoul(foul: MatchFoulEntity) {
+        viewModelScope.launch { repository.updateMatchFoul(foul) }
+    }
+
+    fun deleteFoul(foul: MatchFoulEntity) {
+        viewModelScope.launch { repository.deleteMatchFoul(foul) }
     }
 
     fun undoLastPoint(matchId: Long) {
         viewModelScope.launch {
             val match = repository.getMatchById(matchId) ?: return@launch
+            if (match.status != MatchStatus.IN_PROGRESS) return@launch
             val events = repository.getPointEvents(matchId)
             val lastEvent = events.lastOrNull() ?: return@launch
 
+            val tState = timerState.value
+            val currentHalf = if (tState.matchId == matchId) tState.currentHalf else match.currentHalf
+            val currentStone = if (tState.matchId == matchId) tState.currentStone else match.currentStone
+            val totalStones = if (tState.matchId == matchId) tState.totalStonesPlayed else match.totalStonesPlayed
+
+            val rollback = MatchStatsCalculator.calculateStateBeforeLastPoint(
+                lastEvent = lastEvent,
+                currentHalf = currentHalf,
+                currentStone = currentStone,
+                totalStonesPlayed = totalStones
+            )
+
+            val teamName = if (lastEvent.teamSide == TeamSide.A) match.teamAName else match.teamBName
+
+            // Restore service first (pauses timer and reverts stones)
+            StoneTimerService.restoreState(
+                context = getApplication(),
+                currentHalf = rollback.restoredHalf,
+                currentStone = rollback.restoredStone,
+                totalStonesPlayed = rollback.restoredTotalStones
+            )
+
             repository.deletePointEvent(lastEvent)
+            repository.insertMatchIncident(
+                MatchIncidentEntity(
+                    matchId = matchId,
+                    type = IncidentType.POINT_ANNULLED,
+                    teamSide = lastEvent.teamSide,
+                    half = rollback.restoredHalf,
+                    stoneAtEvent = currentStone,
+                    restoredToStone = rollback.restoredStone,
+                    stonesRestored = rollback.stonesRestored,
+                    details = "Punto anulado a $teamName (P.$currentStone → P.${rollback.restoredStone}, ${rollback.stonesRestored} piedras restauradas)"
+                )
+            )
+
             val newScoreA = (match.teamAScore - if (lastEvent.teamSide == TeamSide.A) 1 else 0).coerceAtLeast(0)
             val newScoreB = (match.teamBScore - if (lastEvent.teamSide == TeamSide.B) 1 else 0).coerceAtLeast(0)
             repository.updateMatch(
                 match.copy(
                     teamAScore = newScoreA,
-                    teamBScore = newScoreB
+                    teamBScore = newScoreB,
+                    currentHalf = rollback.restoredHalf,
+                    currentStone = rollback.restoredStone,
+                    totalStonesPlayed = rollback.restoredTotalStones
                 )
             )
+
+            // Restore 1 round to active suspensions when the last point is annulled
+            val revertedFouls = FoulRulesHelper.revertSuspensionsAfterAnnul(repository.getMatchFouls(matchId))
+            revertedFouls.forEach { repository.updateMatchFoul(it) }
         }
     }
 
@@ -280,9 +439,11 @@ class JuggerViewModel(application: Application) : AndroidViewModel(application) 
                     ?: return@launch onResult(null, "No se encontró el partido")
                 val players = repository.getMatchPlayers(matchId)
                 val events = repository.getPointEvents(matchId)
+                val incidents = repository.getMatchIncidents(matchId)
+                val fouls = repository.getMatchFouls(matchId)
 
                 val file = withContext(Dispatchers.IO) {
-                    pdfGenerator.generate(match, players, events)
+                    pdfGenerator.generate(match, players, events, incidents, fouls)
                 }
                 onResult(file, null)
             } catch (e: Exception) {

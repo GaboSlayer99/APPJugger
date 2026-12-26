@@ -36,13 +36,20 @@ data class StoneTimerState(
     val totalStonesPlayed: Int = 0,
     val stonesPerHalf: Int = 100,
     val stoneIntervalMs: Long = 1500L,
-    val halfCompleted: Boolean = false
+    val halfCompleted: Boolean = false,
+    val isTimeoutActive: Boolean = false,
+    val isTimeoutRunning: Boolean = false,
+    val timeoutStone: Int = 0,
+    val timeoutLimit: Int = 20,
+    val timeoutCompleted: Boolean = false,
+    val timeoutRequestedBy: String = ""
 )
 
 class StoneTimerService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var timerJob: Job? = null
+    private var timeoutJob: Job? = null
     private lateinit var audioPlayer: StoneAudioPlayer
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -67,6 +74,7 @@ class StoneTimerService : Service() {
                 val currentStone = intent.getIntExtra(EXTRA_CURRENT_STONE, 0)
                 val totalStones = intent.getIntExtra(EXTRA_TOTAL_STONES, 0)
                 pauseTimerInternal()
+                stopTimeoutInternal()
                 _state.value = StoneTimerState(
                     matchId = matchId,
                     isRunning = false,
@@ -81,8 +89,10 @@ class StoneTimerService : Service() {
             }
 
             ACTION_START -> {
-                startForeground(NOTIFICATION_ID, buildNotification())
-                startTimerInternal()
+                if (!_state.value.isTimeoutActive) {
+                    startForeground(NOTIFICATION_ID, buildNotification())
+                    startTimerInternal()
+                }
             }
 
             ACTION_PAUSE -> {
@@ -91,45 +101,116 @@ class StoneTimerService : Service() {
             }
 
             ACTION_TOGGLE -> {
-                if (_state.value.isRunning) {
-                    pauseTimerInternal()
+                val s = _state.value
+                if (s.isTimeoutActive) {
+                    if (s.isTimeoutRunning) {
+                        pauseTimeoutInternal()
+                    } else if (!s.timeoutCompleted) {
+                        startForeground(NOTIFICATION_ID, buildNotification())
+                        runTimeoutLoop()
+                    }
                 } else {
-                    startForeground(NOTIFICATION_ID, buildNotification())
-                    startTimerInternal()
+                    if (s.isRunning) {
+                        pauseTimerInternal()
+                    } else {
+                        startForeground(NOTIFICATION_ID, buildNotification())
+                        startTimerInternal()
+                    }
                 }
                 updateNotification()
             }
 
             ACTION_ADJUST_STONE -> {
-                val delta = intent.getIntExtra(EXTRA_DELTA, 0)
+                if (!_state.value.isTimeoutActive) {
+                    val delta = intent.getIntExtra(EXTRA_DELTA, 0)
+                    _state.update { s ->
+                        val updatedStone = (s.currentStone + delta).coerceAtLeast(0)
+                        val updatedTotal = (s.totalStonesPlayed + delta).coerceAtLeast(0)
+                        val completed = s.currentHalf <= 2 && updatedStone >= s.stonesPerHalf
+                        s.copy(
+                            currentStone = updatedStone,
+                            totalStonesPlayed = updatedTotal,
+                            halfCompleted = completed
+                        )
+                    }
+                    updateNotification()
+                }
+            }
+
+            ACTION_RESTORE_STATE -> {
+                val restoredHalf = intent.getIntExtra(EXTRA_CURRENT_HALF, _state.value.currentHalf)
+                val restoredStone = intent.getIntExtra(EXTRA_CURRENT_STONE, _state.value.currentStone)
+                val restoredTotal = intent.getIntExtra(EXTRA_TOTAL_STONES, _state.value.totalStonesPlayed)
+                pauseTimerInternal()
                 _state.update { s ->
-                    val updatedStone = (s.currentStone + delta).coerceAtLeast(0)
-                    val updatedTotal = (s.totalStonesPlayed + delta).coerceAtLeast(0)
-                    val completed = s.currentHalf <= 2 && updatedStone >= s.stonesPerHalf
                     s.copy(
-                        currentStone = updatedStone,
-                        totalStonesPlayed = updatedTotal,
-                        halfCompleted = completed
+                        isRunning = false,
+                        currentHalf = restoredHalf,
+                        currentStone = restoredStone.coerceAtLeast(0),
+                        totalStonesPlayed = restoredTotal.coerceAtLeast(0),
+                        halfCompleted = restoredHalf <= 2 && restoredStone >= s.stonesPerHalf
                     )
                 }
                 updateNotification()
             }
 
             ACTION_NEXT_HALF -> {
+                if (!_state.value.isTimeoutActive) {
+                    pauseTimerInternal()
+                    _state.update { s ->
+                        s.copy(
+                            currentHalf = s.currentHalf + 1,
+                            currentStone = 0,
+                            halfCompleted = false,
+                            isRunning = false
+                        )
+                    }
+                    updateNotification()
+                }
+            }
+
+            ACTION_START_TIMEOUT -> {
+                val limit = intent.getIntExtra(EXTRA_TIMEOUT_LIMIT, 20).coerceAtLeast(1)
+                val requestedBy = intent.getStringExtra(EXTRA_TIMEOUT_REQUESTED_BY) ?: ""
                 pauseTimerInternal()
+                timeoutJob?.cancel()
+                timeoutJob = null
                 _state.update { s ->
                     s.copy(
-                        currentHalf = s.currentHalf + 1,
-                        currentStone = 0,
-                        halfCompleted = false,
-                        isRunning = false
+                        isRunning = false,
+                        isTimeoutActive = true,
+                        isTimeoutRunning = false,
+                        timeoutStone = 0,
+                        timeoutLimit = limit,
+                        timeoutCompleted = false,
+                        timeoutRequestedBy = requestedBy
                     )
                 }
+                startForeground(NOTIFICATION_ID, buildNotification())
+                runTimeoutLoop()
+            }
+
+            ACTION_PAUSE_TIMEOUT -> {
+                pauseTimeoutInternal()
+                updateNotification()
+            }
+
+            ACTION_RESUME_TIMEOUT -> {
+                val s = _state.value
+                if (s.isTimeoutActive && !s.timeoutCompleted && !s.isTimeoutRunning) {
+                    startForeground(NOTIFICATION_ID, buildNotification())
+                    runTimeoutLoop()
+                }
+            }
+
+            ACTION_FINISH_TIMEOUT -> {
+                stopTimeoutInternal()
                 updateNotification()
             }
 
             ACTION_STOP_SERVICE -> {
                 pauseTimerInternal()
+                stopTimeoutInternal()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -139,7 +220,7 @@ class StoneTimerService : Service() {
 
     private fun startTimerInternal() {
         val current = _state.value
-        if (current.isRunning) return
+        if (current.isRunning || current.isTimeoutActive) return
         if (current.currentHalf <= 2 && current.currentStone >= current.stonesPerHalf) {
             return
         }
@@ -199,7 +280,87 @@ class StoneTimerService : Service() {
         timerJob?.cancel()
         timerJob = null
         _state.update { it.copy(isRunning = false) }
-        releaseWakeLock()
+        if (!_state.value.isTimeoutRunning) {
+            releaseWakeLock()
+        }
+    }
+
+    private fun runTimeoutLoop() {
+        val current = _state.value
+        if (!current.isTimeoutActive || current.isTimeoutRunning || current.timeoutCompleted) return
+
+        acquireWakeLock()
+        _state.update { it.copy(isTimeoutRunning = true) }
+        updateNotification()
+
+        timeoutJob?.cancel()
+        timeoutJob = serviceScope.launch {
+            var nextTickAt = SystemClock.elapsedRealtime() + _state.value.stoneIntervalMs
+            while (isActive && _state.value.isTimeoutRunning) {
+                val now = SystemClock.elapsedRealtime()
+                val sleepMs = nextTickAt - now
+                if (sleepMs > 0) {
+                    delay(sleepMs)
+                }
+                if (!isActive || !_state.value.isTimeoutRunning) break
+
+                val snapshot = _state.value
+                val nextTimeoutStone = snapshot.timeoutStone + 1
+                val reachedLimit = nextTimeoutStone >= snapshot.timeoutLimit
+
+                when {
+                    reachedLimit -> audioPlayer.playHalfEnd()
+                    nextTimeoutStone >= (snapshot.timeoutLimit - 4) -> audioPlayer.playWarningBeep()
+                    else -> audioPlayer.playStoneBeep()
+                }
+
+                _state.update {
+                    it.copy(
+                        timeoutStone = nextTimeoutStone,
+                        isTimeoutRunning = !reachedLimit,
+                        timeoutCompleted = reachedLimit
+                    )
+                }
+                updateNotification()
+
+                if (reachedLimit) {
+                    releaseWakeLock()
+                    break
+                }
+
+                nextTickAt += _state.value.stoneIntervalMs
+                val afterTick = SystemClock.elapsedRealtime()
+                if (nextTickAt < afterTick) {
+                    nextTickAt = afterTick + _state.value.stoneIntervalMs
+                }
+            }
+        }
+    }
+
+    private fun pauseTimeoutInternal() {
+        timeoutJob?.cancel()
+        timeoutJob = null
+        _state.update { it.copy(isTimeoutRunning = false) }
+        if (!_state.value.isRunning) {
+            releaseWakeLock()
+        }
+    }
+
+    private fun stopTimeoutInternal() {
+        timeoutJob?.cancel()
+        timeoutJob = null
+        _state.update {
+            it.copy(
+                isTimeoutActive = false,
+                isTimeoutRunning = false,
+                timeoutStone = 0,
+                timeoutCompleted = false,
+                timeoutRequestedBy = ""
+            )
+        }
+        if (!_state.value.isRunning) {
+            releaseWakeLock()
+        }
     }
 
     private fun acquireWakeLock() {
@@ -239,10 +400,33 @@ class StoneTimerService : Service() {
             2 -> "2.ª Mitad"
             else -> "Prórroga"
         }
-        val stoneLabel = if (s.currentHalf <= 2) {
-            "Piedra ${s.currentStone} / ${s.stonesPerHalf}"
+
+        val title: String
+        val contentText: String
+        val isOngoing: Boolean
+        val toggleLabel: String
+
+        if (s.isTimeoutActive) {
+            val teamSuffix = if (s.timeoutRequestedBy.isNotBlank()) " — ${s.timeoutRequestedBy}" else ""
+            title = "Reorganización$teamSuffix"
+            val statusStr = when {
+                s.timeoutCompleted -> "Completado"
+                s.isTimeoutRunning -> "En curso"
+                else -> "Pausado"
+            }
+            contentText = "Tiempo fuera: ${s.timeoutStone} / ${s.timeoutLimit} ($statusStr) • Partido pausado en P.${s.currentStone}"
+            isOngoing = s.isTimeoutRunning
+            toggleLabel = if (s.isTimeoutRunning) "Pausar" else "Reanudar"
         } else {
-            "Piedra ${s.currentStone}"
+            val stoneLabel = if (s.currentHalf <= 2) {
+                "Piedra ${s.currentStone} / ${s.stonesPerHalf}"
+            } else {
+                "Piedra ${s.currentStone}"
+            }
+            title = "Jugger — $halfLabel"
+            contentText = "$stoneLabel (${if (s.isRunning) "En curso" else "Pausado"})"
+            isOngoing = s.isRunning
+            toggleLabel = if (s.isRunning) "Pausar" else "Reanudar"
         }
 
         val openAppIntent = PendingIntent.getActivity(
@@ -261,16 +445,18 @@ class StoneTimerService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val toggleLabel = if (s.isRunning) "Pausar" else "Reanudar"
-
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Jugger — $halfLabel")
-            .setContentText("$stoneLabel (${if (s.isRunning) "En curso" else "Pausado"})")
-            .setOngoing(s.isRunning)
+            .setContentTitle(title)
+            .setContentText(contentText)
+            .setOngoing(isOngoing)
             .setContentIntent(openAppIntent)
-            .addAction(0, toggleLabel, toggleIntent)
-            .build()
+
+        if (!(s.isTimeoutActive && s.timeoutCompleted)) {
+            builder.addAction(0, toggleLabel, toggleIntent)
+        }
+
+        return builder.build()
     }
 
     private fun updateNotification() {
@@ -280,6 +466,7 @@ class StoneTimerService : Service() {
 
     override fun onDestroy() {
         pauseTimerInternal()
+        stopTimeoutInternal()
         audioPlayer.release()
         serviceScope.cancel()
         super.onDestroy()
@@ -296,7 +483,12 @@ class StoneTimerService : Service() {
         const val ACTION_PAUSE = "com.jugger.app.action.PAUSE"
         const val ACTION_TOGGLE = "com.jugger.app.action.TOGGLE"
         const val ACTION_ADJUST_STONE = "com.jugger.app.action.ADJUST_STONE"
+        const val ACTION_RESTORE_STATE = "com.jugger.app.action.RESTORE_STATE"
         const val ACTION_NEXT_HALF = "com.jugger.app.action.NEXT_HALF"
+        const val ACTION_START_TIMEOUT = "com.jugger.app.action.START_TIMEOUT"
+        const val ACTION_PAUSE_TIMEOUT = "com.jugger.app.action.PAUSE_TIMEOUT"
+        const val ACTION_RESUME_TIMEOUT = "com.jugger.app.action.RESUME_TIMEOUT"
+        const val ACTION_FINISH_TIMEOUT = "com.jugger.app.action.FINISH_TIMEOUT"
         const val ACTION_STOP_SERVICE = "com.jugger.app.action.STOP_SERVICE"
 
         const val EXTRA_MATCH_ID = "extra_match_id"
@@ -306,6 +498,8 @@ class StoneTimerService : Service() {
         const val EXTRA_CURRENT_STONE = "extra_current_stone"
         const val EXTRA_TOTAL_STONES = "extra_total_stones"
         const val EXTRA_DELTA = "extra_delta"
+        const val EXTRA_TIMEOUT_LIMIT = "extra_timeout_limit"
+        const val EXTRA_TIMEOUT_REQUESTED_BY = "extra_timeout_requested_by"
 
         private val _state = MutableStateFlow(StoneTimerState())
         val state: StateFlow<StoneTimerState> = _state.asStateFlow()
@@ -349,8 +543,47 @@ class StoneTimerService : Service() {
             context.startService(intent)
         }
 
+        fun restoreState(
+            context: Context,
+            currentHalf: Int,
+            currentStone: Int,
+            totalStonesPlayed: Int
+        ) {
+            val intent = Intent(context, StoneTimerService::class.java).apply {
+                action = ACTION_RESTORE_STATE
+                putExtra(EXTRA_CURRENT_HALF, currentHalf)
+                putExtra(EXTRA_CURRENT_STONE, currentStone)
+                putExtra(EXTRA_TOTAL_STONES, totalStonesPlayed)
+            }
+            context.startService(intent)
+        }
+
         fun nextHalf(context: Context) {
             val intent = Intent(context, StoneTimerService::class.java).apply { action = ACTION_NEXT_HALF }
+            context.startService(intent)
+        }
+
+        fun startTimeout(context: Context, limit: Int = 20, requestedBy: String = "") {
+            val intent = Intent(context, StoneTimerService::class.java).apply {
+                action = ACTION_START_TIMEOUT
+                putExtra(EXTRA_TIMEOUT_LIMIT, limit)
+                putExtra(EXTRA_TIMEOUT_REQUESTED_BY, requestedBy)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun pauseTimeout(context: Context) {
+            val intent = Intent(context, StoneTimerService::class.java).apply { action = ACTION_PAUSE_TIMEOUT }
+            context.startService(intent)
+        }
+
+        fun resumeTimeout(context: Context) {
+            val intent = Intent(context, StoneTimerService::class.java).apply { action = ACTION_RESUME_TIMEOUT }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun finishTimeout(context: Context) {
+            val intent = Intent(context, StoneTimerService::class.java).apply { action = ACTION_FINISH_TIMEOUT }
             context.startService(intent)
         }
 
