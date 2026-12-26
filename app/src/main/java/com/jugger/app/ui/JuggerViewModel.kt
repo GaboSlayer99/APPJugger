@@ -427,6 +427,58 @@ class JuggerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun repeatCurrentPlay(matchId: Long, reason: String = "Sin consenso arbitral") {
+        viewModelScope.launch {
+            val match = repository.getMatchById(matchId) ?: return@launch
+            if (match.status != MatchStatus.IN_PROGRESS) return@launch
+
+            val tState = timerState.value
+            val currentHalf = if (tState.matchId == matchId) tState.currentHalf else match.currentHalf
+            val currentStone = if (tState.matchId == matchId) tState.currentStone else match.currentStone
+            val totalStones = if (tState.matchId == matchId) tState.totalStonesPlayed else match.totalStonesPlayed
+
+            val events = repository.getPointEvents(matchId)
+            val rollback = MatchStatsCalculator.calculateStateToRepeatCurrentPlay(
+                currentHalf = currentHalf,
+                currentStone = currentStone,
+                totalStonesPlayed = totalStones,
+                existingEvents = events
+            )
+
+            if (rollback.stonesRestored <= 0) return@launch
+
+            val cleanReason = reason.ifBlank { "Sin consenso arbitral" }.trim()
+
+            StoneTimerService.restoreState(
+                context = getApplication(),
+                currentHalf = rollback.restoredHalf,
+                currentStone = rollback.restoredStone,
+                totalStonesPlayed = rollback.restoredTotalStones
+            )
+
+            repository.insertMatchIncident(
+                MatchIncidentEntity(
+                    matchId = matchId,
+                    type = IncidentType.PLAY_REPEATED,
+                    teamSide = "",
+                    half = rollback.restoredHalf,
+                    stoneAtEvent = currentStone,
+                    restoredToStone = rollback.restoredStone,
+                    stonesRestored = rollback.stonesRestored,
+                    details = "Jugada repetida ($cleanReason): P.$currentStone → P.${rollback.restoredStone} (${rollback.stonesRestored} piedras restauradas)"
+                )
+            )
+
+            repository.updateMatch(
+                match.copy(
+                    currentHalf = rollback.restoredHalf,
+                    currentStone = rollback.restoredStone,
+                    totalStonesPlayed = rollback.restoredTotalStones
+                )
+            )
+        }
+    }
+
     fun finishMatch(matchId: Long, onFinished: () -> Unit) {
         viewModelScope.launch {
             StoneTimerService.stop(getApplication())

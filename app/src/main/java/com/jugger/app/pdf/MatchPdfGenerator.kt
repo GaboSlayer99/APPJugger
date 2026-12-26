@@ -369,7 +369,11 @@ class MatchPdfGenerator(private val context: Context) {
                     2 -> "2.ª Mitad"
                     else -> "Prórroga"
                 }
-                val typeStr = if (inc.type == IncidentType.POINT_ANNULLED) "Anulación" else "20 Piedras"
+                val typeStr = when (inc.type) {
+                    IncidentType.POINT_ANNULLED -> "Anulación"
+                    IncidentType.PLAY_REPEATED -> "Repetición"
+                    else -> "20 Piedras"
+                }
                 canvas.drawText("${index + 1}", incColX[0] + 6f, y + 14f, bodyPaint)
                 canvas.drawText(halfStr, incColX[1] + 4f, y + 14f, bodyPaint)
                 canvas.drawText(typeStr, incColX[2] + 4f, y + 14f, boldBodyPaint)

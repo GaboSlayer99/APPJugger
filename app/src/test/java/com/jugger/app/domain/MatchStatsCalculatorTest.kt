@@ -131,4 +131,24 @@ class MatchStatsCalculatorTest {
         assertEquals(100, result.restoredTotalStones)
         assertEquals(9, result.stonesRestored)
     }
+
+    @Test
+    fun repeatsCurrentPlayBackToLastScoredStoneInHalf() {
+        val events = listOf(
+            PointEventEntity(matchId = 1, teamSide = TeamSide.A, half = 1, stoneNumber = 18, stonesSinceLastPoint = 18, teamAScoreAfter = 1, teamBScoreAfter = 0)
+        )
+
+        // Current play reached stone 29 without a point -> repeat back to stone 18 (11 stones restored)
+        val result = MatchStatsCalculator.calculateStateToRepeatCurrentPlay(
+            currentHalf = 1,
+            currentStone = 29,
+            totalStonesPlayed = 29,
+            existingEvents = events
+        )
+
+        assertEquals(1, result.restoredHalf)
+        assertEquals(18, result.restoredStone)
+        assertEquals(18, result.restoredTotalStones)
+        assertEquals(11, result.stonesRestored)
+    }
 }

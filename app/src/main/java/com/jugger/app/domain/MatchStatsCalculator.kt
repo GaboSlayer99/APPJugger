@@ -70,6 +70,31 @@ object MatchStatsCalculator {
         )
     }
 
+    /**
+     * Calculates the stone state to restore when repeating the current play (no point scored yet,
+     * e.g. due to lack of arbitral consensus or external interference).
+     */
+    fun calculateStateToRepeatCurrentPlay(
+        currentHalf: Int,
+        currentStone: Int,
+        totalStonesPlayed: Int,
+        existingEvents: List<PointEventEntity>
+    ): PointRollbackResult {
+        val lastStoneInHalf = existingEvents
+            .lastOrNull { it.half == currentHalf }
+            ?.stoneNumber ?: 0
+        val targetStone = lastStoneInHalf.coerceAtMost(currentStone).coerceAtLeast(0)
+        val stonesRolledBack = (currentStone - targetStone).coerceAtLeast(0)
+        val targetTotalStones = (totalStonesPlayed - stonesRolledBack).coerceAtLeast(0)
+
+        return PointRollbackResult(
+            restoredHalf = currentHalf,
+            restoredStone = targetStone,
+            restoredTotalStones = targetTotalStones,
+            stonesRestored = stonesRolledBack
+        )
+    }
+
     fun calculate(events: List<PointEventEntity>): MatchStats {
         val teamAEvents = events.filter { it.teamSide == TeamSide.A }
         val teamBEvents = events.filter { it.teamSide == TeamSide.B }

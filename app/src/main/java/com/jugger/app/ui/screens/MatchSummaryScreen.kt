@@ -238,10 +238,10 @@ fun MatchSummaryScreen(
                     } else {
                         incidents.forEachIndexed { idx, inc ->
                             val halfLabel = if (inc.half <= 2) "M${inc.half}" else "PR"
-                            val typeLabel = if (inc.type == IncidentType.POINT_ANNULLED) {
-                                "ANULACIÓN"
-                            } else {
-                                "20 PIEDRAS"
+                            val typeLabel = when (inc.type) {
+                                IncidentType.POINT_ANNULLED -> "ANULACIÓN"
+                                IncidentType.PLAY_REPEATED -> "REPETICIÓN"
+                                else -> "20 PIEDRAS"
                             }
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Text(

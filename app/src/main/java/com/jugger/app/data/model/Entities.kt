@@ -17,6 +17,7 @@ object MatchStatus {
 
 object IncidentType {
     const val POINT_ANNULLED = "POINT_ANNULLED"
+    const val PLAY_REPEATED = "PLAY_REPEATED"
     const val TIMEOUT_REQUESTED = "TIMEOUT_REQUESTED"
 }
 

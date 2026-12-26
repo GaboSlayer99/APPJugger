@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
@@ -84,6 +85,7 @@ fun MatchScreen(
     var isLocked by remember { mutableStateOf(false) }
     var showFinishDialog by remember { mutableStateOf(false) }
     var showAnnulDialog by remember { mutableStateOf(false) }
+    var showRepeatPlayDialog by remember { mutableStateOf(false) }
     var showTimeoutCaptainDialog by remember { mutableStateOf(false) }
     var showNewFoulDialog by remember { mutableStateOf(false) }
     var editingFoul by remember { mutableStateOf<MatchFoulEntity?>(null) }
@@ -368,19 +370,33 @@ fun MatchScreen(
                         }
                     }
 
-                    if (halfCompleted || currentHalf < 2) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         TextButton(
-                            enabled = !isLocked && !isTimeoutActive,
-                            onClick = { viewModel.nextHalf() }
+                            enabled = !isLocked && !isTimeoutActive && stonesInCurrentPoint > 0,
+                            onClick = { showRepeatPlayDialog = true }
                         ) {
-                            Icon(Icons.Default.SkipNext, contentDescription = null)
-                            Text(
-                                text = when (currentHalf) {
-                                    1 -> " Pasar a 2.ª Mitad"
-                                    2 -> " Iniciar Prórroga"
-                                    else -> " Reiniciar Prórroga"
-                                }
-                            )
+                            Icon(Icons.Default.Replay, contentDescription = null)
+                            Text(" Repetir jugada")
+                        }
+
+                        if (halfCompleted || currentHalf < 2) {
+                            TextButton(
+                                enabled = !isLocked && !isTimeoutActive,
+                                onClick = { viewModel.nextHalf() }
+                            ) {
+                                Icon(Icons.Default.SkipNext, contentDescription = null)
+                                Text(
+                                    text = when (currentHalf) {
+                                        1 -> " Pasar a 2.ª Mitad"
+                                        2 -> " Iniciar Prórroga"
+                                        else -> " Reiniciar Prórroga"
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -553,7 +569,11 @@ fun MatchScreen(
                         )
                     }
                     itemsIndexed(incidents.reversed()) { _, inc ->
-                        val badge = if (inc.type == IncidentType.POINT_ANNULLED) "ANULACIÓN" else "20 PIEDRAS"
+                        val badge = when (inc.type) {
+                            IncidentType.POINT_ANNULLED -> "ANULACIÓN"
+                            IncidentType.PLAY_REPEATED -> "REPETICIÓN"
+                            else -> "20 PIEDRAS"
+                        }
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
@@ -613,6 +633,42 @@ fun MatchScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { showTimeoutCaptainDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (showRepeatPlayDialog) {
+        val preview = MatchStatsCalculator.calculateStateToRepeatCurrentPlay(
+            currentHalf = currentHalf,
+            currentStone = currentStone,
+            totalStonesPlayed = totalStonesPlayed,
+            existingEvents = events
+        )
+        AlertDialog(
+            onDismissRequest = { showRepeatPlayDialog = false },
+            title = { Text("¿Repetir jugada actual?") },
+            text = {
+                Text(
+                    "El marcador no cambiará.\n\n" +
+                        "El contador se pausará y volverá de la piedra $currentStone a la piedra ${preview.restoredStone} " +
+                        "($halfTitle), restaurando ${preview.stonesRestored} piedras para reiniciar la jugada. " +
+                        "Quedará registrado en el reporte arbitral."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRepeatPlayDialog = false
+                        viewModel.repeatCurrentPlay(matchId, "Sin consenso arbitral")
+                    }
+                ) {
+                    Text("Repetir y Restaurar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRepeatPlayDialog = false }) {
                     Text("Cancelar")
                 }
             }
